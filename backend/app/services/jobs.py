@@ -265,9 +265,12 @@ async def run_job(db: AsyncSession, job: Job) -> None:
     job.started_at = job.started_at or datetime.now(timezone.utc)
     job.attempts += 1
     job.error = None
-    await _set_progress(db, job, 1, "Avvio...")
 
     try:
+        # Anche il checkpoint iniziale deve rispettare l'annullamento: se il job
+        # viene cancellato prima del primo progresso, JobCancelled va gestito
+        # qui e non dal loop generico del worker.
+        await _set_progress(db, job, 1, "Avvio...")
         if job.kind == "process":
             await _run_process_job(db, job)
         elif job.kind == "summary":

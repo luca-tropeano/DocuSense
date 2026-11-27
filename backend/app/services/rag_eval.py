@@ -38,6 +38,11 @@ METRIC_KEYS = (
     "abstention_accuracy",
 )
 
+# Limiti delle singole fasi RAG: senza questi timeout un benchmark può restare
+# bloccato per minuti se Ollama accetta la richiesta ma non completa la risposta.
+RETRIEVE_TIMEOUT_SECONDS = 45.0
+ANSWER_TIMEOUT_SECONDS = 45.0
+
 METRIC_LABELS = {
     "recall_at_k": "Recall@K",
     "mrr": "MRR",
@@ -397,18 +402,32 @@ async def run_evaluation(
             details.append(existing[case_key])
             await _notify(progress, percentage, f"Ripresi {index + 1}/{len(cases)} casi")
             continue
-        results = await retrieve(
-            db,
-            case.question,
-            user.id,
-            user.role == "admin",
-            limit=top_k,
-            document_id=case.document_id,
-            mode=mode,
-            rerank=rerank,
-            include_summary=False,
-        )
-        content, citations = await answer(case.question, results)
+        # Checkpoint prima della fase lenta: l'annullamento viene visto subito
+        # all'inizio del caso successivo, anche se i casi precedenti sono saltati.
+        await _notify(progress, percentage, f"Valutazione caso {index + 1}/{len(cases)}…")
+        try:
+            results = await asyncio.wait_for(
+                retrieve(
+                    db,
+                    case.question,
+                    user.id,
+                    user.role == "admin",
+                    limit=top_k,
+                    document_id=case.document_id,
+                    mode=mode,
+                    rerank=rerank,
+                    include_summary=False,
+                ),
+                timeout=RETRIEVE_TIMEOUT_SECONDS,
+            )
+            content, citations = await asyncio.wait_for(
+                answer(case.question, results), timeout=ANSWER_TIMEOUT_SECONDS
+            )
+        except asyncio.TimeoutError:
+            logger.warning("Timeout RAG sul caso %s: segnato come non valutabile", case.id)
+            results = []
+            content = "Il servizio AI non è momentaneamente disponibile. Riprova tra poco."
+            citations = []
         skipped = content.startswith("Il servizio")
         retrieved_ids = [str(item.chunk_id) for item in results]
         expected_ids = set(case.expected_chunk_ids or [])
