@@ -24,6 +24,11 @@ class Settings(BaseSettings):
 
     # Qualità RAG: il reranking LLM opt-in tramite RAG_RERANK=false.
     rag_rerank: bool = True
+    # Pesi della ricerca ibrida e versione dello schema di chunking:
+    # confluiscono nello snapshot dei benchmark per il regression testing.
+    rag_vector_weight: float = 0.65
+    rag_text_weight: float = 0.35
+    rag_chunking_version: str = "v1"
 
     # Coda job persistente (worker in-process, senza Redis/Celery).
     job_max_attempts: int = 3

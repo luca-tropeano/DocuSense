@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -9,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database import AsyncSessionLocal
-from app.models import Chunk, Document, Job, SecurityFinding
+from app.models import Chunk, Document, EvalRun, Job, SecurityFinding, User
 from app.services.ingestion import chunk_segments, extract_segments
 from app.services.ollama import embed
 from app.services.security import scan_segments
@@ -166,6 +167,46 @@ async def _run_summary_job(db: AsyncSession, job: Job) -> None:
     await db.commit()
 
 
+async def _progress(db: AsyncSession, job: Job) -> Callable[[int, str], Awaitable[None]]:
+    async def update(value: int, message: str) -> None:
+        await _set_progress(db, job, value, message)
+    return update
+
+
+async def _run_eval_generate_job(db: AsyncSession, job: Job) -> None:
+    # Import locale: il motore eval usa a sua volta servizi condivisi con il worker.
+    from app.services.rag_eval import generate_cases
+
+    payload = job.payload or {}
+    user = await db.get(User, job.user_id) if job.user_id else None
+    if user is None:
+        raise ValueError("Utente del job non trovato")
+    document_id = uuid.UUID(str(payload.get("document_id", "")))
+    created = await generate_cases(
+        db,
+        user,
+        document_id,
+        int(payload.get("count", 20)),
+        str(payload.get("group_name") or "generale"),
+        progress=await _progress(db, job),
+    )
+    job.message = f"Generati {created} casi di test"
+
+
+async def _run_eval_job(db: AsyncSession, job: Job) -> None:
+    from app.services.rag_eval import run_evaluation
+
+    payload = job.payload or {}
+    user = await db.get(User, job.user_id) if job.user_id else None
+    if user is None:
+        raise ValueError("Utente del job non trovato")
+    run_id = uuid.UUID(str(payload.get("run_id", "")))
+    run = await db.get(EvalRun, run_id)
+    if run is None:
+        raise ValueError("Benchmark non trovato")
+    await run_evaluation(db, run, user, progress=await _progress(db, job))
+
+
 async def run_job(db: AsyncSession, job: Job) -> None:
     """Esegue un job, aggiornando tentativi, progresso ed errori."""
     job.status = "running"
@@ -179,6 +220,10 @@ async def run_job(db: AsyncSession, job: Job) -> None:
             await _run_process_job(db, job)
         elif job.kind == "summary":
             await _run_summary_job(db, job)
+        elif job.kind == "eval_generate":
+            await _run_eval_generate_job(db, job)
+        elif job.kind == "eval_run":
+            await _run_eval_job(db, job)
         else:
             raise ValueError(f"Tipo di job sconosciuto: {job.kind}")
         job.status = "done"
@@ -187,6 +232,12 @@ async def run_job(db: AsyncSession, job: Job) -> None:
     except Exception as exc:  # noqa: BLE001 - il fallimento viene persistito
         logger.exception("Job %s (%s) fallito", job.id, job.kind)
         job.error = str(exc)[:1000]
+        if job.kind == "eval_run" and (job.payload or {}).get("run_id"):
+            run = await db.get(EvalRun, uuid.UUID(str(job.payload["run_id"])))
+            if run is not None:
+                run.status = "failed"
+                run.error = job.error
+                run.finished_at = datetime.now(timezone.utc)
         if job.attempts < job.max_attempts:
             job.status = "queued"
             job.message = f"Nuovo tentativo: {job.error[:120]}"

@@ -211,7 +211,11 @@ async def retrieve(
         vec = vector_scores.get(chunk.id, 0.0)
         txt = text_scores.get(chunk.id, 0.0)
         text_norm = _clamp(txt / max_text) if max_text else 0.0
-        score = vec if mode != "hybrid" else _clamp(0.65 * vec + 0.35 * text_norm)
+        score = (
+            vec
+            if mode != "hybrid"
+            else _clamp(settings.rag_vector_weight * vec + settings.rag_text_weight * text_norm)
+        )
         results.append(
             SearchResult(
                 chunk_id=chunk.id,

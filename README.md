@@ -52,6 +52,9 @@ Oltre alla chat, DocuSense include workspace condivisi, versioning, OCR, analisi
 - **ACL per documento**: condivisione diretta con un altro utente con permesso di `lettura` o `scrittura`; la scrittura abilita rinomina ed eliminazione
 - **Audit log**: registrazione di accessi, upload/lettura/download/rinomina/eliminazione documenti, modifiche ACL, messaggi chat e azioni admin; gli utenti vedono solo i propri eventi, gli admin tutti
 - **Dashboard Qualità RAG**: tasso di citazioni, tasso di "nessuna risposta", supporto medio delle fonti, feedback medio e andamento giornaliero
+- **RAG Regression Testing**: dataset di domande con chunk attesi (generabile dai documenti indicizzati), benchmark con configurazione snapshot e confronto tra versioni della pipeline
+  - Metriche: **Recall@K**, **MRR**, **NDCG@K**, **Citation Precision**, **Faithfulness**, **Answer Relevancy**, **Abstention Accuracy**
+  - I giudici LLM usano un prompt separato dal contenuto documentale (dati non attendibili) e hanno un fallback lessicale deterministico; per valutazioni rigorose il dataset va curato manualmente
 
 ### Strumenti AI
 - **Confronto documenti** (2-4 file) con tabella degli aspetti e fonti verificabili
@@ -130,6 +133,8 @@ Le variabili principali sono in `.env`:
 | `CHUNK_SIZE` / `CHUNK_OVERLAP` | `1000` / `150` | Parametri di chunking |
 | `TOP_K` | `6` | Numero di brani recuperati per risposta |
 | `RAG_RERANK` | `true` | Abilita il reranking LLM dei brani prima della generazione |
+| `RAG_VECTOR_WEIGHT` / `RAG_TEXT_WEIGHT` | `0.65` / `0.35` | Pesi della ricerca ibrida (snapshot nei benchmark) |
+| `RAG_CHUNKING_VERSION` | `v1` | Etichetta della strategia di chunking nei confronti |
 | `JOB_MAX_ATTEMPTS` / `JOB_POLL_SECONDS` | `3` / `1.0` | Tentativi automatici e intervallo del worker job |
 | `MAX_UPLOAD_MB` | `50` | Limite file |
 | `CORS_ORIGINS` | `http://localhost:3000` | Origini consentite |
@@ -178,7 +183,7 @@ frontend (Next.js)  ──HTTP/JWT──>  backend (FastAPI)
 1. Domanda utente → se ci sono messaggi precedenti, viene riscritta in forma autonoma → embedding con prefisso `search_query:`
 2. Filtro SQL sui documenti `ready` e correnti accessibili all'utente (proprietario, progetto, ACL o admin)
 3. Recupero vettoriale (`1 - cosine_distance`) e, in modalità ibrida, recupero Full Text con `ts_rank_cd`
-4. Punteggio combinato `0.65 × vettoriale + 0.35 × testo` (normalizzato); se `RAG_RERANK=true` (o modalità `rerank`), un secondo passaggio LLM riordina i candidati con punteggio 50/50
+4. Punteggio combinato `RAG_VECTOR_WEIGHT × vettoriale + RAG_TEXT_WEIGHT × testo` (default `0.65`/`0.35`, normalizzato); se `RAG_RERANK=true` (o modalità `rerank`), un secondo passaggio LLM riordina i candidati con punteggio 50/50
 5. Costruzione del contesto numerato `[1] ... [n]` e generazione con `llama3.2`, anche in streaming SSE, con regole rigorose di citazione
 6. Estrazione dei marcatori `[n]` dalla risposta → citazioni strutturate con `support_score` calcolato sui termini della frase citata presenti nel brano; se il modello non cita alcun brano, la risposta viene sostituita da `Non trovo la risposta nei documenti caricati.`
 7. Registrazione della valutazione (risposta, citazioni, supporto, feedback) per le metriche della dashboard
@@ -237,6 +242,14 @@ frontend (Next.js)  ──HTTP/JWT──>  backend (FastAPI)
 | GET | `/eval/metrics` | Metriche aggregate di qualità RAG |
 | GET | `/eval/events` | Ultime risposte valutate |
 | DELETE | `/eval/events/{id}` | Elimina una valutazione |
+| GET | `/eval/cases` | Casi di test del dataset (filtrabili per `group_name`) |
+| POST | `/eval/cases` | Crea un caso manuale (domanda, risposta attesa, chunk attesi) |
+| DELETE | `/eval/cases/{id}` | Elimina un caso |
+| POST | `/eval/cases/generate` | Genera un dataset sintetico da un documento indicizzato (job) |
+| POST | `/eval/runs` | Avvia un benchmark con configurazione etichettata (job) |
+| GET | `/eval/runs` | Elenco dei benchmark con metriche e snapshot |
+| GET | `/eval/runs/{id}` | Dettaglio di un benchmark (risultati per caso) |
+| GET | `/eval/runs/compare?baseline=&candidate=` | Delta delle metriche tra due configurazioni |
 | POST | `/intelligence/compare` | Confronto tra documenti |
 | POST | `/intelligence/quiz` | Genera quiz/flashcard |
 | POST | `/intelligence/quiz/check` | Verifica risposta |

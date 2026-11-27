@@ -219,6 +219,38 @@ export interface EvalEvent {
   created_at: string;
 }
 
+export interface EvalCase {
+  id: string;
+  owner_id: string;
+  document_id: string | null;
+  question: string;
+  expected_answer: string | null;
+  expected_chunk_ids: string[];
+  is_unanswerable: boolean;
+  group_name: string;
+  created_at: string;
+}
+
+export interface EvalRun {
+  id: string;
+  label: string;
+  status: "queued" | "running" | "completed" | "failed";
+  config: Record<string, unknown>;
+  metrics: Record<string, number>;
+  case_count: number;
+  cases: Record<string, unknown>[];
+  error: string | null;
+  created_at: string;
+  finished_at: string | null;
+}
+
+export interface EvalCompare {
+  baseline: EvalRun;
+  candidate: EvalRun;
+  deltas: Record<string, number>;
+  metric_labels: Record<string, string>;
+}
+
 export interface SecurityFinding {
   id: string;
   document_id: string;

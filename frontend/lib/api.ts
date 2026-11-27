@@ -5,8 +5,11 @@ import type {
   ChatMessage,
   ChatScope,
   ChatSession,
+  EvalCase,
+  EvalCompare,
   EvalEvent,
   EvalMetrics,
+  EvalRun,
   CompareResult,
   DocStatus,
   Document,
@@ -433,6 +436,50 @@ export const api = {
     metrics: () => apiRequest<EvalMetrics>("/api/eval/metrics"),
     events: (limit = 50) =>
       apiRequest<EvalEvent[]>(`/api/eval/events?limit=${limit}`),
+    cases: (groupName?: string) =>
+      apiRequest<EvalCase[]>(
+        `/api/eval/cases${groupName ? `?group_name=${encodeURIComponent(groupName)}` : ""}`,
+      ),
+    createCase: (payload: {
+      question: string;
+      expected_answer?: string | null;
+      expected_chunk_ids?: string[];
+      document_id?: string | null;
+      is_unanswerable?: boolean;
+      group_name?: string;
+    }) =>
+      apiRequest<EvalCase>("/api/eval/cases", {
+        method: "POST",
+        body: jsonBody(payload),
+      }),
+    deleteCase: (id: string) =>
+      apiRequest<MessageResponse>(`/api/eval/cases/${id}`, { method: "DELETE" }),
+    generateCases: (documentId: string, count: number, groupName: string) =>
+      apiRequest<JobProgress>("/api/eval/cases/generate", {
+        method: "POST",
+        body: jsonBody({
+          document_id: documentId,
+          count,
+          group_name: groupName,
+        }),
+      }),
+    runs: (limit = 30) =>
+      apiRequest<EvalRun[]>(`/api/eval/runs?limit=${limit}`),
+    startRun: (payload: {
+      label: string;
+      mode: "vector" | "hybrid" | "rerank";
+      rerank?: boolean | null;
+      top_k: number;
+      group_name?: string | null;
+    }) =>
+      apiRequest<JobProgress>("/api/eval/runs", {
+        method: "POST",
+        body: jsonBody(payload),
+      }),
+    compareRuns: (baseline: string, candidate: string) =>
+      apiRequest<EvalCompare>(
+        `/api/eval/runs/compare?baseline=${encodeURIComponent(baseline)}&candidate=${encodeURIComponent(candidate)}`,
+      ),
   },
   audit: {
     events: (limit = 100) =>

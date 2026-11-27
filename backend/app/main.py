@@ -18,6 +18,7 @@ from app.routers import (
     jobs,
     oauth,
     projects,
+    rag_eval,
     search,
     security,
 )
@@ -77,6 +78,7 @@ for router in (
     admin.router,
     audit.router,
     eval.router,
+    rag_eval.router,
 ):
     app.include_router(router, prefix="/api")
 
