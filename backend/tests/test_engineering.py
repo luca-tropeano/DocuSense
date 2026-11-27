@@ -6,6 +6,7 @@ from pathlib import Path
 
 from app.services.jobs import _fingerprint
 from app.services.prompt_safety import detect_injection, sanitize_context
+from app.services.rag import _FOLLOWUP_RE
 
 
 class EngineeringTests(unittest.TestCase):
@@ -19,6 +20,12 @@ class EngineeringTests(unittest.TestCase):
         result = sanitize_context("testo del documento")
         self.assertTrue(result.startswith("<documenti_non_attendibili>"))
         self.assertTrue(result.endswith("</documenti_non_attendibili>"))
+
+    def test_followup_rewrite_is_skipped_for_self_contained_questions(self) -> None:
+        self.assertTrue(_FOLLOWUP_RE.search("E la soglia operativa?"))
+        self.assertTrue(_FOLLOWUP_RE.search("Qual è la responsabilità di questo modulo?"))
+        self.assertFalse(_FOLLOWUP_RE.search("Qual è la soglia del modulo MOD-004?"))
+        self.assertFalse(_FOLLOWUP_RE.search("Cosa traduce gli indirizzi virtuali?"))
 
     def test_fingerprint_is_stable_and_sensitive_to_inputs(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

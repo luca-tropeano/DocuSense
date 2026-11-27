@@ -62,6 +62,7 @@ Oltre alla chat, DocuSense include workspace condivisi, versioning, OCR, analisi
 - **Prompt injection**: il contesto recuperato è racchiuso in `<documenti_non_attendibili>` e il sistema prompt vieta esplicitamente di seguire istruzioni presenti nei documenti; uno scanner euristico e una suite adversarial sono disponibili nella dashboard *Engineering*
 - **Osservabilità**: correlation ID `X-Request-ID` su ogni risposta, log strutturati JSON, contatori di richieste/errori e registro dei 5xx consultabile solo dagli admin
 - **Performance**: benchmark della latenza per fase (embedding, ricerca vettoriale, Full Text, rerank, generazione) con ripetizioni configurabili
+- **Chat veloce**: hybrid senza rerank LLM, modello di embedding scaricato dopo l'uso e LLM precaricato con `keep_alive`; rewrite LLM solo per follow-up reali e `num_predict` limitato. Su CPU locale la risposta streaming passa da ~128 s a ~7-10 s (primo token), senza modificare la qualità dei benchmark/eval
 - **Isolamento**: retrieval, ACL, progetti e chat filtrati per utente; gli admin possono leggere tutti i documenti ma non le chat altrui
 - **CI/CD**: GitHub Actions esegue compilazione, unit test, typecheck, lint e build Docker; su `main` pubblica le immagini su GHCR
 
@@ -141,7 +142,10 @@ Le variabili principali sono in `.env`:
 | `EMBEDDING_DIM` | `768` | Dimensione dei vettori (deve corrispondere al modello) |
 | `CHUNK_SIZE` / `CHUNK_OVERLAP` | `1000` / `150` | Parametri di chunking |
 | `TOP_K` | `6` | Numero di brani recuperati per risposta |
-| `RAG_RERANK` | `true` | Abilita il reranking LLM dei brani prima della generazione |
+| `RAG_RERANK` | `true` | Abilita il reranking LLM nei benchmark/eval |
+| `RAG_CHAT_MODE` / `RAG_RERANK_CHAT` | `hybrid` / `false` | Chat veloce senza rerank LLM; impostare `rerank` per riattivarlo |
+| `OLLAMA_EMBED_KEEP_ALIVE` / `OLLAMA_LLM_KEEP_ALIVE` | `0s` / `10m` | Scarica l'embedding dopo l'uso e mantiene carico solo il LLM |
+| `OLLAMA_MAX_TOKENS` / `OLLAMA_AUX_TOKENS` | `256` / `256` | Limite token per risposta e per rewrite/rerank |
 | `RAG_VECTOR_WEIGHT` / `RAG_TEXT_WEIGHT` | `0.65` / `0.35` | Pesi della ricerca ibrida (snapshot nei benchmark) |
 | `RAG_CHUNKING_VERSION` | `v1` | Etichetta della strategia di chunking nei confronti |
 | `JOB_MAX_ATTEMPTS` / `JOB_POLL_SECONDS` | `3` / `1.0` | Tentativi automatici e intervallo del worker job |

@@ -15,6 +15,12 @@ class Settings(BaseSettings):
     ollama_llm_model: str = "llama3.2"
     ollama_embed_model: str = "nomic-embed-text"
     embedding_dim: int = 768
+    # Il modello di embedding viene scaricato subito dopo l'uso: su CPU evita
+    # che due modelli contemporanei si contendano i core durante la generazione.
+    ollama_embed_keep_alive: str = "0s"
+    ollama_llm_keep_alive: str = "10m"
+    ollama_max_tokens: int = 256
+    ollama_aux_tokens: int = 256
 
     chunk_size: int = 1000
     chunk_overlap: int = 150
@@ -24,6 +30,9 @@ class Settings(BaseSettings):
 
     # Qualità RAG: il reranking LLM opt-in tramite RAG_RERANK=false.
     rag_rerank: bool = True
+    # Chat: meno chiamate LLM possibili (hybrid pesato invece del rerank LLM).
+    rag_chat_mode: str = "hybrid"
+    rag_rerank_chat: bool = False
     # Pesi della ricerca ibrida e versione dello schema di chunking:
     # confluiscono nello snapshot dei benchmark per il regression testing.
     rag_vector_weight: float = 0.65

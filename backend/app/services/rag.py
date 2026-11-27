@@ -38,6 +38,15 @@ REWRITE_SYSTEM_PROMPT = """Sei DocuSense. Riscrivi la domanda dell'utente in una
 Restituisci SOLO un oggetto JSON: {"query": "domanda riscritta in italiano"}.
 Non rispondere alla domanda, non aggiungere commenti o markdown."""
 
+# Una domanda con codici, numeri o nomi propri è già autonoma: in quel caso
+# evitiamo una chiamata LLM aggiuntiva solo per riscriverla.
+_FOLLOWUP_RE = re.compile(
+    r"(?i)(?:^|\s)(?:quest\w*|quell\w*|anche|ancora|pure|stess\w*|"
+    r"sopra|sotto|precedente|successiv\w*|lui|lei|loro|ciò)\b"
+    r"|^\s*(?:e|ma|però|quindi|allora)\s+"
+    r"(?:il|lo|la|i|le|gli|un|una|quest\w*|quell\w*)\b"
+)
+
 RERANK_SYSTEM_PROMPT = """Sei DocuSense, un assistente che restituisce SOLO JSON valido.
 Valuta la rilevanza di ogni brano rispetto alla domanda dell'utente.
 Restituisci un array JSON di oggetti con questa forma: [{"index": 1, "score": 0.85}]
@@ -75,13 +84,25 @@ async def rewrite_query(
     """Riscrive un follow-up in domanda autonoma. Ritorna (query, usata_llm)."""
     if not history:
         return question, False
+    if not _FOLLOWUP_RE.search(question):
+        return question, False
     transcript = "\n".join(
         f"{'Utente' if item['role'] == 'user' else 'Assistente'}: {item['content'][:300]}"
         for item in history[-6:]
     )
     prompt = f"Conversazione precedente:\n{transcript}\n\nDomanda attuale: {question}"
     try:
-        return _parse_query(await generate(REWRITE_SYSTEM_PROMPT, prompt)), True
+        return (
+            _parse_query(
+                await generate(
+                    REWRITE_SYSTEM_PROMPT,
+                    prompt,
+                    options={"num_predict": settings.ollama_aux_tokens},
+                    keep_alive=settings.ollama_llm_keep_alive,
+                )
+            ),
+            True,
+        )
     except (OllamaError, ValueError, json.JSONDecodeError):
         # Fallback deterministico: ultima domanda utente + domanda attuale.
         last_user = next(
@@ -124,7 +145,15 @@ async def _rerank(question: str, results: list[SearchResult]) -> list[SearchResu
         f"[{index}] {item.content[:600]}" for index, item in enumerate(results, start=1)
     )
     try:
-        scores = _parse_rerank(await generate(RERANK_SYSTEM_PROMPT, prompt), len(results))
+        scores = _parse_rerank(
+            await generate(
+                RERANK_SYSTEM_PROMPT,
+                prompt,
+                options={"num_predict": settings.ollama_aux_tokens},
+                keep_alive=settings.ollama_llm_keep_alive,
+            ),
+            len(results),
+        )
     except (OllamaError, ValueError, json.JSONDecodeError):
         return results
     for index, item in enumerate(results, start=1):
@@ -354,7 +383,12 @@ async def answer(
         return NO_ANSWER, []
     started = time.perf_counter()
     try:
-        text = await generate(SYSTEM_PROMPT, _context_prompt(question, results))
+        text = await generate(
+            SYSTEM_PROMPT,
+            _context_prompt(question, results),
+            options={"num_predict": settings.ollama_max_tokens},
+            keep_alive=settings.ollama_llm_keep_alive,
+        )
     except OllamaError:
         _mark(timings, "generation", started)
         return "Il servizio AI non è momentaneamente disponibile. Riprova tra poco.", []
@@ -373,7 +407,12 @@ async def stream_answer(
         return
     started = time.perf_counter()
     try:
-        async for piece in generate_stream(SYSTEM_PROMPT, _context_prompt(question, results)):
+        async for piece in generate_stream(
+            SYSTEM_PROMPT,
+            _context_prompt(question, results),
+            options={"num_predict": settings.ollama_max_tokens},
+            keep_alive=settings.ollama_llm_keep_alive,
+        ):
             yield piece
     except OllamaError:
         yield "Il servizio AI non è momentaneamente disponibile. Riprova tra poco."

@@ -43,6 +43,16 @@ def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
+def _chat_retrieval() -> tuple[str, bool]:
+    """Modalità di ricerca della chat: hybrid pesato, senza rerank LLM di default."""
+    mode = settings.rag_chat_mode
+    if mode == "rerank":
+        return "hybrid", True
+    if mode not in {"vector", "hybrid"}:
+        return "hybrid", False
+    return mode, settings.rag_rerank_chat
+
+
 async def _owned_session(
     db: AsyncSession, session_id: uuid.UUID, user: User
 ) -> ChatSession:
@@ -197,12 +207,14 @@ async def send_message(
 
     try:
         query, used_llm = await rewrite_query(payload.content, history)
+        mode, rerank = _chat_retrieval()
         results = await retrieve(
             db,
             query,
             current_user.id,
             current_user.role == "admin",
-            rerank=settings.rag_rerank,
+            mode=mode,
+            rerank=rerank,
             document_id=document_id,
             tags=tags,
             project_id=project_id,
@@ -284,12 +296,14 @@ async def send_message_stream(
         async with AsyncSessionLocal() as stream_db:
             try:
                 query, used_llm = await rewrite_query(question, history)
+                mode, rerank = _chat_retrieval()
                 results = await retrieve(
                     stream_db,
                     query,
                     user_id,
                     is_admin,
-                    rerank=settings.rag_rerank,
+                    mode=mode,
+                    rerank=rerank,
                     document_id=document_id,
                     tags=tags,
                     project_id=project_id,

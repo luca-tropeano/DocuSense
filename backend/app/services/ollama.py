@@ -57,7 +57,9 @@ def _task_prefix(kind: str) -> str:
     return "search_document: " if kind == "document" else "search_query: "
 
 
-async def embed(texts: list[str], kind: str = "document") -> list[list[float]]:
+async def embed(
+    texts: list[str], kind: str = "document", keep_alive: str | None = None
+) -> list[list[float]]:
     """Genera embeddings. Usa /api/embed (batch) con fallback a /api/embeddings."""
     if not texts:
         return []
@@ -65,12 +67,12 @@ async def embed(texts: list[str], kind: str = "document") -> list[list[float]]:
     texts = [f"{prefix}{text}" for text in texts]
     client = get_client()
     vectors: list[list[float]] | None = None
+    batch_payload: dict = {"model": settings.ollama_embed_model, "input": texts}
+    if keep_alive is not None:
+        batch_payload["keep_alive"] = keep_alive
 
     try:
-        response = await client.post(
-            "/api/embed",
-            json={"model": settings.ollama_embed_model, "input": texts},
-        )
+        response = await client.post("/api/embed", json=batch_payload)
         if response.status_code == 200:
             vectors = response.json().get("embeddings")
     except httpx.HTTPError as exc:
@@ -80,10 +82,13 @@ async def embed(texts: list[str], kind: str = "document") -> list[list[float]]:
         vectors = []
         for text in texts:
             try:
-                response = await client.post(
-                    "/api/embeddings",
-                    json={"model": settings.ollama_embed_model, "prompt": text},
-                )
+                single_payload: dict = {
+                    "model": settings.ollama_embed_model,
+                    "prompt": text,
+                }
+                if keep_alive is not None:
+                    single_payload["keep_alive"] = keep_alive
+                response = await client.post("/api/embeddings", json=single_payload)
                 response.raise_for_status()
                 vectors.append(response.json()["embedding"])
             except (httpx.HTTPError, KeyError, ValueError) as exc:
@@ -105,25 +110,55 @@ async def embed(texts: list[str], kind: str = "document") -> list[list[float]]:
     return vectors
 
 
+_query_embedding_cache: dict[str, tuple[float, ...]] = {}
+_QUERY_CACHE_MAX = 256
+
+
 async def embed_query(text: str) -> list[float]:
-    return (await embed([text], kind="query"))[0]
-
-
-async def generate(system_prompt: str, user_prompt: str) -> str:
-    """Genera una risposta con il modello LLM configurato."""
-    try:
-        response = await get_client().post(
-            "/api/chat",
-            json={
-                "model": settings.ollama_llm_model,
-                "stream": False,
-                "options": {"temperature": 0.2},
-                "messages": [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt},
-                ],
-            },
+    """Embedding della query con cache LRU e scarico del modello dopo l'uso."""
+    key = text.strip().lower()
+    cached = _query_embedding_cache.get(key)
+    if cached is not None:
+        return list(cached)
+    vector = (
+        await embed(
+            [text], kind="query", keep_alive=settings.ollama_embed_keep_alive
         )
+    )[0]
+    if len(_query_embedding_cache) >= _QUERY_CACHE_MAX:
+        _query_embedding_cache.pop(next(iter(_query_embedding_cache)))
+    _query_embedding_cache[key] = tuple(vector)
+    return vector
+
+
+def _llm_options(options: dict | None) -> dict:
+    merged = {"temperature": 0.2}
+    if options:
+        merged.update(options)
+    return merged
+
+
+async def generate(
+    system_prompt: str,
+    user_prompt: str,
+    *,
+    options: dict | None = None,
+    keep_alive: str | None = None,
+) -> str:
+    """Genera una risposta con il modello LLM configurato."""
+    payload: dict = {
+        "model": settings.ollama_llm_model,
+        "stream": False,
+        "options": _llm_options(options),
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+    }
+    if keep_alive is not None:
+        payload["keep_alive"] = keep_alive
+    try:
+        response = await get_client().post("/api/chat", json=payload)
         response.raise_for_status()
         data = response.json()
     except httpx.HTTPError as exc:
@@ -135,22 +170,27 @@ async def generate(system_prompt: str, user_prompt: str) -> str:
     return content
 
 
-async def generate_stream(system_prompt: str, user_prompt: str) -> AsyncGenerator[str, None]:
+async def generate_stream(
+    system_prompt: str,
+    user_prompt: str,
+    *,
+    options: dict | None = None,
+    keep_alive: str | None = None,
+) -> AsyncGenerator[str, None]:
     """Genera una risposta in streaming, restituendo i frammenti di testo."""
+    payload: dict = {
+        "model": settings.ollama_llm_model,
+        "stream": True,
+        "options": _llm_options(options),
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+    }
+    if keep_alive is not None:
+        payload["keep_alive"] = keep_alive
     try:
-        async with get_client().stream(
-            "POST",
-            "/api/chat",
-            json={
-                "model": settings.ollama_llm_model,
-                "stream": True,
-                "options": {"temperature": 0.2},
-                "messages": [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt},
-                ],
-            },
-        ) as response:
+        async with get_client().stream("POST", "/api/chat", json=payload) as response:
             response.raise_for_status()
             async for line in response.aiter_lines():
                 if not line.strip():
@@ -197,3 +237,16 @@ async def ensure_models() -> None:
             logger.info("Modello Ollama pronto: %s", model)
         except httpx.HTTPError as exc:
             logger.error("Download del modello %s fallito: %s", model, exc)
+
+    # Precarica il LLM con keep_alive lungo: il primo messaggio della chat non
+    # paga il caricamento del modello, che resta pronto per le richieste successive.
+    try:
+        await generate(
+            "Rispondi solo con OK.",
+            "ping",
+            options={"num_predict": 1},
+            keep_alive=settings.ollama_llm_keep_alive,
+        )
+        logger.info("LLM Ollama precaricato per la chat")
+    except OllamaError as exc:
+        logger.warning("Precaricamento LLM non riuscito: %s", exc)
