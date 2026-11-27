@@ -1,0 +1,233 @@
+import asyncio
+import logging
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import settings
+from app.database import AsyncSessionLocal
+from app.models import Chunk, Document, Job, SecurityFinding
+from app.services.ingestion import chunk_segments, extract_segments
+from app.services.ollama import embed
+from app.services.security import scan_segments
+from app.services.summary import summarize_and_tag
+
+logger = logging.getLogger(__name__)
+
+
+async def enqueue_job(
+    db: AsyncSession,
+    kind: str,
+    *,
+    document_id: uuid.UUID | None = None,
+    user_id: uuid.UUID | None = None,
+    payload: dict | None = None,
+) -> Job:
+    """Crea un job persistente; il worker lo esegue anche dopo un riavvio."""
+    job = Job(
+        kind=kind,
+        status="queued",
+        progress=0,
+        message="In coda",
+        document_id=document_id,
+        user_id=user_id,
+        payload=payload or {},
+        max_attempts=settings.job_max_attempts,
+    )
+    db.add(job)
+    await db.flush()
+    return job
+
+
+async def _set_progress(
+    db: AsyncSession, job: Job, progress: int, message: str
+) -> None:
+    job.progress = progress
+    job.message = message[:255]
+    await db.commit()
+
+
+async def _run_process_job(db: AsyncSession, job: Job) -> None:
+    document = await db.get(Document, job.document_id) if job.document_id else None
+    if document is None:
+        raise ValueError("Documento non trovato")
+
+    payload = job.payload or {}
+    focus = payload.get("focus") or document.summary_focus
+    skip_security = bool(payload.get("skip_security", False))
+
+    document.status = "processing"
+    document.error = None
+    if focus:
+        document.summary_focus = focus[:500]
+    await _set_progress(db, job, 5, "Preparazione...")
+    await db.execute(delete(Chunk).where(Chunk.document_id == document.id))
+    if not skip_security:
+        await db.execute(
+            delete(SecurityFinding).where(SecurityFinding.document_id == document.id)
+        )
+    await db.commit()
+
+    await _set_progress(db, job, 15, "Estrazione del testo...")
+    segments, page_count, used_ocr = extract_segments(
+        Path(document.stored_path), document.file_type
+    )
+    drafts = chunk_segments(segments)
+    if not drafts:
+        raise ValueError("Nessun testo utilizzabile estratto dal documento")
+    document.page_count = page_count
+    document.used_ocr = used_ocr
+    await db.commit()
+
+    if not skip_security:
+        await _set_progress(db, job, 35, "Analisi di sicurezza...")
+        findings = scan_segments(segments)
+        for finding in findings:
+            db.add(
+                SecurityFinding(
+                    document_id=document.id,
+                    kind=finding.kind,
+                    severity=finding.severity,
+                    location=finding.location,
+                    snippet=finding.snippet,
+                )
+            )
+        await db.commit()
+        blocking = [item for item in findings if item.severity == "high"]
+        if blocking and not document.security_reviewed:
+            document.status = "needs_review"
+            document.error = (
+                "Rilevate informazioni sensibili: conferma la revisione prima "
+                "dell'indicizzazione."
+            )
+            document.processed_at = None
+            job.status = "done"
+            job.progress = 100
+            job.message = "In attesa di revisione sicurezza"
+            job.finished_at = datetime.now(timezone.utc)
+            await db.commit()
+            return
+
+    await _set_progress(db, job, 55, "Riassunto e tag...")
+    document.summary, document.tags = await summarize_and_tag(
+        document.filename, drafts, focus=focus
+    )
+    await db.commit()
+
+    total = len(drafts)
+    for offset in range(0, total, 16):
+        batch = drafts[offset : offset + 16]
+        vectors = await embed([draft.content for draft in batch])
+        for index, (draft, vector) in enumerate(zip(batch, vectors)):
+            db.add(
+                Chunk(
+                    document_id=document.id,
+                    content=draft.content,
+                    chunk_index=offset + index,
+                    location=draft.location,
+                    page_number=draft.page_number,
+                    sheet_name=draft.sheet_name,
+                    paragraph_index=draft.paragraph_index,
+                    row_number=draft.row_number,
+                    embedding=vector,
+                )
+            )
+        await db.commit()
+        done = min(offset + 16, total)
+        await _set_progress(db, job, 55 + int(40 * done / max(total, 1)), "Indicizzazione...")
+
+    document.status = "ready"
+    document.error = None
+    document.processed_at = datetime.now(timezone.utc)
+    await db.commit()
+
+
+async def _run_summary_job(db: AsyncSession, job: Job) -> None:
+    document = await db.get(Document, job.document_id) if job.document_id else None
+    if document is None:
+        raise ValueError("Documento non trovato")
+    focus = (job.payload or {}).get("focus")
+    if not focus:
+        raise ValueError("Focus mancante")
+
+    await _set_progress(db, job, 20, "Rilettura del documento...")
+    segments, _, _ = extract_segments(Path(document.stored_path), document.file_type)
+    drafts = chunk_segments(segments)
+    if not drafts:
+        raise ValueError("Nessun testo utilizzabile estratto dal documento")
+    await _set_progress(db, job, 60, "Generazione del riassunto mirato...")
+    document.summary, document.tags = await summarize_and_tag(
+        document.filename, drafts, focus=focus
+    )
+    document.summary_focus = focus[:500]
+    await db.commit()
+
+
+async def run_job(db: AsyncSession, job: Job) -> None:
+    """Esegue un job, aggiornando tentativi, progresso ed errori."""
+    job.status = "running"
+    job.started_at = job.started_at or datetime.now(timezone.utc)
+    job.attempts += 1
+    job.error = None
+    await _set_progress(db, job, 1, "Avvio...")
+
+    try:
+        if job.kind == "process":
+            await _run_process_job(db, job)
+        elif job.kind == "summary":
+            await _run_summary_job(db, job)
+        else:
+            raise ValueError(f"Tipo di job sconosciuto: {job.kind}")
+        job.status = "done"
+        job.progress = 100
+        job.message = "Completato"
+    except Exception as exc:  # noqa: BLE001 - il fallimento viene persistito
+        logger.exception("Job %s (%s) fallito", job.id, job.kind)
+        job.error = str(exc)[:1000]
+        if job.attempts < job.max_attempts:
+            job.status = "queued"
+            job.message = f"Nuovo tentativo: {job.error[:120]}"
+            job.progress = 0
+            job.started_at = None
+        else:
+            job.status = "failed"
+            job.message = "Fallito dopo tutti i tentativi"
+            if job.document_id:
+                document = await db.get(Document, job.document_id)
+                if document is not None:
+                    document.status = "failed"
+                    document.error = job.error
+    job.finished_at = (
+        datetime.now(timezone.utc) if job.status in {"done", "failed"} else None
+    )
+    await db.commit()
+
+
+async def claim_next_job(db: AsyncSession) -> Job | None:
+    result = await db.scalars(
+        select(Job)
+        .where(Job.status == "queued")
+        .order_by(Job.created_at.asc())
+        .limit(1)
+        .with_for_update(skip_locked=True)
+    )
+    return result.first()
+
+
+async def worker_loop() -> None:
+    """Worker in-process: elabora la coda finché il backend è attivo."""
+    while True:
+        try:
+            async with AsyncSessionLocal() as db:
+                job = await claim_next_job(db)
+                if job is not None:
+                    await run_job(db, job)
+                    continue
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 - il worker non deve mai fermarsi
+            logger.exception("Errore nel worker job; nuovo tentativo tra un secondo")
+        await asyncio.sleep(settings.job_poll_seconds)

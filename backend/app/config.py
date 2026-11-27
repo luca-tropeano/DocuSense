@@ -1,0 +1,80 @@
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    database_url: str = (
+        "postgresql+asyncpg://documentsense:documentsense@db:5432/documentsense"
+    )
+    jwt_secret: str = "cambia-questa-chiave-in-produzione"
+    jwt_algorithm: str = "HS256"
+    access_token_expire_minutes: int = 60 * 24 * 7
+
+    ollama_base_url: str = "http://ollama:11434"
+    ollama_llm_model: str = "llama3.2"
+    ollama_embed_model: str = "nomic-embed-text"
+    embedding_dim: int = 768
+
+    chunk_size: int = 1000
+    chunk_overlap: int = 150
+    top_k: int = 6
+    max_upload_mb: int = 50
+    upload_dir: str = "/app/uploads"
+
+    # Qualità RAG: il reranking LLM opt-in tramite RAG_RERANK=false.
+    rag_rerank: bool = True
+
+    # Coda job persistente (worker in-process, senza Redis/Celery).
+    job_max_attempts: int = 3
+    job_poll_seconds: float = 1.0
+
+    cors_origins: str = "http://localhost:3000"
+
+    # OAuth / SSO. I provider sono abilitati solo se hanno client id e secret.
+    oauth_redirect_base_url: str = "http://localhost:8000"
+    frontend_url: str = "http://localhost:3000"
+    oauth_state_ttl_seconds: int = 600
+    oauth_require_verified_email: bool = True
+
+    google_client_id: str = ""
+    google_client_secret: str = ""
+
+    github_client_id: str = ""
+    github_client_secret: str = ""
+
+    oidc_client_id: str = ""
+    oidc_client_secret: str = ""
+    oidc_issuer: str = ""
+    oidc_authorization_url: str = ""
+    oidc_token_url: str = ""
+    oidc_userinfo_url: str = ""
+    oidc_scopes: str = "openid email profile"
+    oidc_name: str = "SSO OIDC"
+
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="ignore"
+    )
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def oauth_enabled(self) -> bool:
+        return bool(
+            (self.google_client_id and self.google_client_secret)
+            or (self.github_client_id and self.github_client_secret)
+            or (
+                self.oidc_client_id
+                and (self.oidc_issuer or self.oidc_authorization_url)
+            )
+        )
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()
