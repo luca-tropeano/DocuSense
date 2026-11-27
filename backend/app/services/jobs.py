@@ -1,4 +1,6 @@
 import asyncio
+import hashlib
+import json
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
@@ -17,6 +19,28 @@ from app.services.security import scan_segments
 from app.services.summary import summarize_and_tag
 
 logger = logging.getLogger(__name__)
+
+
+class JobCancelled(Exception):
+    """Il job è stato annullato dall'utente prima del completamento."""
+
+
+def _fingerprint(path: Path, payload: dict, security_reviewed: bool) -> str:
+    """Identifica in modo deterministico l'esito di un'indicizzazione."""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(block)
+    descriptor = {
+        "file_size": path.stat().st_size,
+        "chunk_size": settings.chunk_size,
+        "chunk_overlap": settings.chunk_overlap,
+        "chunking_version": settings.rag_chunking_version,
+        "focus": (payload.get("focus") or "")[:500],
+        "security_reviewed": security_reviewed,
+    }
+    digest.update(json.dumps(descriptor, sort_keys=True).encode("utf-8"))
+    return digest.hexdigest()
 
 
 async def enqueue_job(
@@ -43,9 +67,19 @@ async def enqueue_job(
     return job
 
 
+async def _check_cancelled(db: AsyncSession, job: Job) -> None:
+    """Legge il flag dal DB: la richiesta arriva da un'altra sessione."""
+    requested = await db.scalar(
+        select(Job.cancel_requested).where(Job.id == job.id)
+    )
+    if requested:
+        raise JobCancelled("Job annullato dall'utente")
+
+
 async def _set_progress(
     db: AsyncSession, job: Job, progress: int, message: str
 ) -> None:
+    await _check_cancelled(db, job)
     job.progress = progress
     job.message = message[:255]
     await db.commit()
@@ -59,9 +93,26 @@ async def _run_process_job(db: AsyncSession, job: Job) -> None:
     payload = job.payload or {}
     focus = payload.get("focus") or document.summary_focus
     skip_security = bool(payload.get("skip_security", False))
+    fingerprint = _fingerprint(
+        Path(document.stored_path), payload, bool(document.security_reviewed)
+    )
+    # Un riavvio o un retry non devono rigenerare embedding già completati.
+    if (
+        document.status == "ready"
+        and document.index_fingerprint == fingerprint
+        and await db.scalar(
+            select(Chunk.id).where(Chunk.document_id == document.id).limit(1)
+        )
+        is not None
+    ):
+        document.summary_focus = focus[:500] if focus else document.summary_focus
+        await db.commit()
+        await _set_progress(db, job, 100, "Indicizzazione già aggiornata")
+        return
 
     document.status = "processing"
     document.error = None
+    document.index_fingerprint = None
     if focus:
         document.summary_focus = focus[:500]
     await _set_progress(db, job, 5, "Preparazione...")
@@ -142,6 +193,7 @@ async def _run_process_job(db: AsyncSession, job: Job) -> None:
 
     document.status = "ready"
     document.error = None
+    document.index_fingerprint = fingerprint
     document.processed_at = datetime.now(timezone.utc)
     await db.commit()
 
@@ -229,6 +281,18 @@ async def run_job(db: AsyncSession, job: Job) -> None:
         job.status = "done"
         job.progress = 100
         job.message = "Completato"
+    except JobCancelled as exc:
+        logger.info("Job %s annullato", job.id)
+        job.status = "done"
+        job.message = "Annullato"
+        job.error = None
+        job.finished_at = datetime.now(timezone.utc)
+        if job.kind == "eval_run" and (job.payload or {}).get("run_id"):
+            run = await db.get(EvalRun, uuid.UUID(str(job.payload["run_id"])))
+            if run is not None and run.status not in {"completed", "failed"}:
+                run.status = "failed"
+                run.error = "Benchmark annullato dall'utente"
+                run.finished_at = datetime.now(timezone.utc)
     except Exception as exc:  # noqa: BLE001 - il fallimento viene persistito
         logger.exception("Job %s (%s) fallito", job.id, job.kind)
         job.error = str(exc)[:1000]

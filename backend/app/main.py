@@ -7,15 +7,18 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.database import init_db
+from app.observability import ObservabilityMiddleware
 from app.routers import (
     admin,
     audit,
     auth,
     chat,
     documents,
+    engineering,
     eval,
     intelligence,
     jobs,
+    observability,
     oauth,
     projects,
     rag_eval,
@@ -62,8 +65,9 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["X-Preview-Format"],
+    expose_headers=["X-Preview-Format", "X-Request-ID"],
 )
+app.add_middleware(ObservabilityMiddleware)
 
 for router in (
     auth.router,
@@ -79,6 +83,8 @@ for router in (
     audit.router,
     eval.router,
     rag_eval.router,
+    engineering.router,
+    observability.router,
 ):
     app.include_router(router, prefix="/api")
 

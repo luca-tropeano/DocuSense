@@ -51,6 +51,32 @@ async def list_document_jobs(
     return list(rows)
 
 
+@router.post("/jobs/{job_id}/cancel", response_model=JobOut)
+async def cancel_job(
+    job_id: uuid.UUID,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Job:
+    job = await _owned_job(db, job_id, current_user)
+    if job.status not in {"queued", "running"}:
+        raise HTTPException(status_code=409, detail="Il job non è più attivo")
+    job.cancel_requested = True
+    job.message = "Annullamento richiesto"
+    record_audit(
+        db,
+        current_user,
+        "job.cancel",
+        target_type="job",
+        target_id=job.id,
+        detail={"kind": job.kind},
+        request=request,
+    )
+    await db.commit()
+    await db.refresh(job)
+    return job
+
+
 @router.post("/jobs/{job_id}/retry", response_model=JobOut)
 async def retry_job(
     job_id: uuid.UUID,

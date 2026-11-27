@@ -43,7 +43,9 @@ Oltre alla chat, DocuSense include workspace condivisi, versioning, OCR, analisi
 - Area admin con creazione utenti, ruoli, stato attivo/disattivo e statistiche
 
 ### Collaborazione e ciclo di vita
-- **Coda job persistente** in PostgreSQL: upload e riassunti mirati sopravvivono al riavvio del backend, con retry automatico, progresso visibile e ripetizione manuale dei job falliti
+- **Coda job persistente** in PostgreSQL: upload e riassunti mirati sopravvivono al riavvio del backend, con retry automatico, progresso visibile, **annullamento** e ripetizione manuale dei job falliti
+- **Indicizzazione idempotente**: un fingerprint deterministico di file + configurazione evita di ricalcolare gli embedding quando il contenuto non è cambiato
+- **Ricerche frequenti salvate** e **fork delle chat** da un messaggio specifico, con copia dello storico fino al punto di diramazione
 - **Progetti/workspace condivisi**: creazione, membri con ruolo `member`/`admin`, accesso ai documenti del progetto
 - **Versioning**:upload con lo stesso nome crea una nuova versione; cronologia e ripristino di una versione precedente
 - Ruoli globali `user` / `admin`; il primo utente registrato diventa automaticamente amministratore
@@ -55,6 +57,13 @@ Oltre alla chat, DocuSense include workspace condivisi, versioning, OCR, analisi
 - **RAG Regression Testing**: dataset di domande con chunk attesi (generabile dai documenti indicizzati), benchmark con configurazione snapshot e confronto tra versioni della pipeline
   - Metriche: **Recall@K**, **MRR**, **NDCG@K**, **Citation Precision**, **Faithfulness**, **Answer Relevancy**, **Abstention Accuracy**
   - I giudici LLM usano un prompt separato dal contenuto documentale (dati non attendibili) e hanno un fallback lessicale deterministico; per valutazioni rigorose il dataset va curato manualmente
+
+### Engineering Edition
+- **Prompt injection**: il contesto recuperato è racchiuso in `<documenti_non_attendibili>` e il sistema prompt vieta esplicitamente di seguire istruzioni presenti nei documenti; uno scanner euristico e una suite adversarial sono disponibili nella dashboard *Engineering*
+- **Osservabilità**: correlation ID `X-Request-ID` su ogni risposta, log strutturati JSON, contatori di richieste/errori e registro dei 5xx consultabile solo dagli admin
+- **Performance**: benchmark della latenza per fase (embedding, ricerca vettoriale, Full Text, rerank, generazione) con ripetizioni configurabili
+- **Isolamento**: retrieval, ACL, progetti e chat filtrati per utente; gli admin possono leggere tutti i documenti ma non le chat altrui
+- **CI/CD**: GitHub Actions esegue compilazione, unit test, typecheck, lint e build Docker; su `main` pubblica le immagini su GHCR
 
 ### Strumenti AI
 - **Confronto documenti** (2-4 file) con tabella degli aspetti e fonti verificabili
@@ -250,6 +259,14 @@ frontend (Next.js)  ──HTTP/JWT──>  backend (FastAPI)
 | GET | `/eval/runs` | Elenco dei benchmark con metriche e snapshot |
 | GET | `/eval/runs/{id}` | Dettaglio di un benchmark (risultati per caso) |
 | GET | `/eval/runs/compare?baseline=&candidate=` | Delta delle metriche tra due configurazioni |
+| POST | `/performance/benchmark` | Latenza media delle fasi RAG |
+| POST | `/security/injection/scan` | Rileva pattern di prompt injection in un testo |
+| POST | `/security/injection/suite` | Suite adversarial sulla pipeline RAG |
+| GET/POST/DELETE | `/search/saved` | Ricerche frequenti salvate |
+| POST | `/chat/sessions/{id}/branch` | Dirama una chat da un messaggio |
+| POST | `/jobs/{id}/cancel` | Annulla un job in coda o in esecuzione |
+| GET | `/observability/metrics` | Contatori e uptime (admin) |
+| GET | `/observability/errors` | Ultimi errori 5xx (admin) |
 | POST | `/intelligence/compare` | Confronto tra documenti |
 | POST | `/intelligence/quiz` | Genera quiz/flashcard |
 | POST | `/intelligence/quiz/check` | Verifica risposta |
@@ -284,6 +301,22 @@ npm run dev
 
 Impostare `DATABASE_URL` e `OLLAMA_BASE_URL` per l'ambiente locale (es. `http://localhost:11434`).
 Per l'OCR locale installa Tesseract con i pacchetti lingua italiana e inglese (`tesseract-ocr`, `tesseract-ocr-ita`, `tesseract-ocr-eng` su Debian/Ubuntu).
+
+Test automatici locali:
+
+```bash
+cd backend && python -m unittest discover -s tests -v
+cd ../frontend && npx tsc --noEmit && npm run lint && npm run build
+```
+
+Il workflow `.github/workflows/ci.yml` replica questi controlli in GitHub Actions e, sul branch `main`, pubblica le immagini `ghcr.io/<owner>/<repo>/backend` e `/frontend` con tag `latest` e SHA del commit.
+
+Per creare un documento di demo senza dati personali:
+
+```bash
+python scripts/generate_synthetic_demo.py
+# carica manuale_sintetico_demo.txt dalla UI, poi genera 50 casi in "Qualità RAG"
+```
 
 ## Note e limitazioni
 

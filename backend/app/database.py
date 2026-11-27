@@ -117,6 +117,45 @@ async def _migrate_chat_sessions(conn) -> None:
     )
 
 
+async def _migrate_engineering_columns(conn) -> None:
+    """Colonne aggiunte dalla fase di hardening: idempotenti come le altre."""
+    columns = {
+        "documents": {"index_fingerprint": "VARCHAR(255)"},
+        "jobs": {"cancel_requested": "BOOLEAN DEFAULT FALSE NOT NULL"},
+        "chat_sessions": {
+            "parent_session_id": "UUID",
+            "branch_message_id": "UUID",
+        },
+    }
+    for table, definitions in columns.items():
+        for name, definition in definitions.items():
+            if not await _column_exists(conn, table, name):
+                await conn.execute(
+                    text(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+                )
+    await conn.execute(
+        text(
+            "DO $$ BEGIN "
+            "IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_chat_sessions_parent') THEN "
+            "ALTER TABLE chat_sessions ADD CONSTRAINT fk_chat_sessions_parent "
+            "FOREIGN KEY (parent_session_id) REFERENCES chat_sessions(id) ON DELETE SET NULL; "
+            "END IF; END $$;"
+        )
+    )
+    await conn.execute(
+        text(
+            "CREATE INDEX IF NOT EXISTS ix_chat_sessions_parent "
+            "ON chat_sessions(parent_session_id)"
+        )
+    )
+    await conn.execute(
+        text(
+            "CREATE INDEX IF NOT EXISTS ix_documents_index_fingerprint "
+            "ON documents(index_fingerprint)"
+        )
+    )
+
+
 async def init_db() -> None:
     async with engine.begin() as conn:
         await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
@@ -124,6 +163,7 @@ async def init_db() -> None:
         await _migrate_users(conn)
         await _migrate_documents(conn)
         await _migrate_chat_sessions(conn)
+        await _migrate_engineering_columns(conn)
         # Job interrotti da un riavvio tornano in coda.
         await conn.execute(
             text(

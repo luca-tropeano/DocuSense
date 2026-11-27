@@ -5,11 +5,16 @@ import type {
   ChatMessage,
   ChatScope,
   ChatSession,
+  EngineeringBenchmark,
+  ErrorEvent,
   EvalCase,
   EvalCompare,
   EvalEvent,
   EvalMetrics,
   EvalRun,
+  InjectionScan,
+  InjectionSuite,
+  ObservabilityMetrics,
   CompareResult,
   DocStatus,
   Document,
@@ -26,6 +31,7 @@ import type {
   QuizCheck,
   QuizItem,
   Role,
+  SavedSearch,
   SearchResult,
   SecurityFinding,
   User,
@@ -333,6 +339,8 @@ export const api = {
     get: (jobId: string) => apiRequest<JobProgress>(`/api/jobs/${jobId}`),
     retry: (jobId: string) =>
       apiRequest<JobProgress>(`/api/jobs/${jobId}/retry`, { method: "POST" }),
+    cancel: (jobId: string) =>
+      apiRequest<JobProgress>(`/api/jobs/${jobId}/cancel`, { method: "POST" }),
   },
   search: {
     query: (
@@ -515,6 +523,43 @@ export const api = {
         method: "DELETE",
       }),
     stats: () => apiRequest<AdminStats>("/api/admin/stats"),
+  },
+  engineering: {
+    benchmark: (payload: {
+      query: string;
+      mode: "vector" | "hybrid" | "rerank";
+      top_k: number;
+      repeats: number;
+    }) =>
+      apiRequest<EngineeringBenchmark>("/api/performance/benchmark", {
+        method: "POST",
+        body: jsonBody(payload),
+      }),
+    scanInjection: (text: string) =>
+      apiRequest<InjectionScan>("/api/security/injection/scan", {
+        method: "POST",
+        body: jsonBody({ text }),
+      }),
+    injectionSuite: () =>
+      apiRequest<InjectionSuite>("/api/security/injection/suite", { method: "POST" }),
+    savedSearches: () => apiRequest<SavedSearch[]>("/api/search/saved"),
+    saveSearch: (name: string, query: string) =>
+      apiRequest<SavedSearch>("/api/search/saved", {
+        method: "POST",
+        body: jsonBody({ name, query, filters: {} }),
+      }),
+    deleteSavedSearch: (id: string) =>
+      apiRequest<MessageResponse>(`/api/search/saved/${id}`, { method: "DELETE" }),
+    branchChat: (sessionId: string, messageId: string) =>
+      apiRequest<ChatSession>(`/api/chat/sessions/${sessionId}/branch`, {
+        method: "POST",
+        body: jsonBody({ message_id: messageId }),
+      }),
+  },
+  observability: {
+    metrics: () => apiRequest<ObservabilityMetrics>("/api/observability/metrics"),
+    errors: (limit = 50) =>
+      apiRequest<ErrorEvent[]>(`/api/observability/errors?limit=${limit}`),
   },
 };
 

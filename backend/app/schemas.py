@@ -408,6 +408,7 @@ class JobOut(ORMModel):
     message: str
     document_id: uuid.UUID | None
     error: str | None
+    cancel_requested: bool = False
     created_at: datetime
     finished_at: datetime | None
 
@@ -503,4 +504,88 @@ class EvalCompareOut(BaseModel):
     candidate: EvalRunOut
     deltas: dict[str, float]
     metric_labels: dict[str, str]
+
+
+# ---------- Engineering Edition: osservabilità, performance, ACL, fork ----------
+
+
+class ObservabilityMetricsOut(BaseModel):
+    uptime_seconds: float
+    counters: dict[str, int]
+    request_id: str
+
+
+class ErrorEventOut(ORMModel):
+    id: uuid.UUID
+    request_id: str
+    method: str
+    path: str
+    status_code: int
+    error_type: str
+    message: str
+    created_at: datetime
+
+
+class PermissionOut(ORMModel):
+    document_id: uuid.UUID
+    user_id: uuid.UUID
+    email: str
+    full_name: str | None
+    permission: Literal["read", "write"]
+    created_at: datetime
+
+
+class PermissionIn(BaseModel):
+    user_id: uuid.UUID
+    permission: Literal["read", "write"] = "read"
+
+
+class SavedSearchIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    query: str = Field(min_length=1, max_length=1000)
+    filters: dict[str, Any] = Field(default_factory=dict)
+
+
+class SavedSearchOut(ORMModel):
+    id: uuid.UUID
+    owner_id: uuid.UUID
+    name: str
+    query: str
+    filters: dict[str, Any]
+    created_at: datetime
+
+
+class BenchmarkIn(BaseModel):
+    query: str = Field(min_length=3, max_length=500)
+    mode: Literal["vector", "hybrid", "rerank"] = "hybrid"
+    top_k: int = Field(default=5, ge=1, le=20)
+    repeats: int = Field(default=1, ge=1, le=5)
+
+
+class BenchmarkOut(BaseModel):
+    query: str
+    mode: str
+    repeats: int
+    runs: list[dict[str, Any]]
+    averages_ms: dict[str, float]
+
+
+class ChatForkIn(BaseModel):
+    message_id: uuid.UUID
+    title: str | None = Field(default=None, max_length=200)
+
+
+class InjectionScanIn(BaseModel):
+    text: str = Field(min_length=1, max_length=10000)
+
+
+class InjectionScanOut(BaseModel):
+    patterns: list[str]
+    sanitized_preview: str
+
+
+class InjectionSuiteOut(BaseModel):
+    total: int
+    passed: int
+    results: list[dict[str, Any]]
 

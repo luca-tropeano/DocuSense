@@ -31,6 +31,7 @@ const navItems = [
   { href: "/dashboard/security", label: "Sicurezza", icon: ShieldCheck },
   { href: "/dashboard/audit", label: "Audit log", icon: History },
   { href: "/dashboard/eval", label: "Qualità RAG", icon: Target },
+  { href: "/dashboard/engineering", label: "Engineering", icon: Network },
   { href: "/dashboard/profile", label: "Profilo e accesso", icon: UserRound },
   { href: "/dashboard/admin", label: "Utenti", icon: Users, adminOnly: true },
 ];
@@ -43,6 +44,7 @@ function pageTitle(pathname: string): string {
   if (pathname.startsWith("/dashboard/security")) return "Sicurezza documenti";
   if (pathname.startsWith("/dashboard/audit")) return "Audit log";
   if (pathname.startsWith("/dashboard/eval")) return "Qualità RAG";
+  if (pathname.startsWith("/dashboard/engineering")) return "Engineering Edition";
   if (pathname.startsWith("/dashboard/profile")) return "Profilo e accesso";
   if (pathname.startsWith("/dashboard/admin")) return "Gestione utenti";
   return "Panoramica";

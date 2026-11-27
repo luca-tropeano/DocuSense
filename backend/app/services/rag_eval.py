@@ -5,6 +5,7 @@ deterministiche e testabili in isolamento. Faithfulness e answer relevancy
 usano un giudice LLM con fallback lessicale verso i termini del contesto.
 """
 
+import asyncio
 import json
 import logging
 import math
@@ -154,10 +155,23 @@ def _parse_score(raw: str) -> float:
     return _clamp(float(data["score"]))
 
 
+JUDGE_TIMEOUT_SECONDS = 8.0
+
+
 async def _judge(system_prompt: str, user_prompt: str, fallback: float) -> float:
     try:
-        return _parse_score(await generate(system_prompt, user_prompt))
-    except (OllamaError, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
+        raw = await asyncio.wait_for(
+            generate(system_prompt, user_prompt), timeout=JUDGE_TIMEOUT_SECONDS
+        )
+        return _parse_score(raw)
+    except (
+        OllamaError,
+        ValueError,
+        KeyError,
+        TypeError,
+        json.JSONDecodeError,
+        asyncio.TimeoutError,
+    ) as exc:
         logger.debug("Giudice LLM non disponibile, uso fallback lessicale: %s", exc)
         return fallback
 
@@ -369,10 +383,20 @@ async def run_evaluation(
 
     config["case_count"] = len(cases)
     run.config = config
+    # Un riavvio del worker riprende dal primo caso non ancora valutato.
+    existing = {
+        str(item.get("case_id")): item for item in (run.cases or []) if item.get("case_id")
+    }
     details: list[dict] = []
     await _notify(progress, 5, f"Valutazione di {len(cases)} casi…")
 
     for index, case in enumerate(cases):
+        case_key = str(case.id)
+        percentage = 5 + int(90 * (index + 1) / len(cases))
+        if case_key in existing:
+            details.append(existing[case_key])
+            await _notify(progress, percentage, f"Ripresi {index + 1}/{len(cases)} casi")
+            continue
         results = await retrieve(
             db,
             case.question,
@@ -408,15 +432,19 @@ async def run_evaluation(
                 item["mrr"] = reciprocal_rank(retrieved_ids, expected_ids)
                 item["ndcg_at_k"] = ndcg_at_k(retrieved_ids, expected_ids, top_k)
                 item["citation_precision"] = citation_precision(cited_ids, expected_ids)
-                item["faithfulness"] = await judge_faithfulness(
-                    case.question, content, [result.content for result in results]
+                # I due giudici sono indipendenti: li eseguiamo in parallelo per
+                # limitare la latenza di un benchmark con decine di casi.
+                faithfulness, relevancy = await asyncio.gather(
+                    judge_faithfulness(
+                        case.question, content, [result.content for result in results]
+                    ),
+                    judge_relevancy(case.question, content, case.expected_answer),
                 )
-                item["answer_relevancy"] = await judge_relevancy(
-                    case.question, content, case.expected_answer
-                )
+                item["faithfulness"] = faithfulness
+                item["answer_relevancy"] = relevancy
             await _notify(
                 progress,
-                5 + int(90 * (index + 1) / len(cases)),
+                percentage,
                 f"Valutati {index + 1}/{len(cases)} casi",
             )
         details.append(item)

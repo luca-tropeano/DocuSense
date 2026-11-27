@@ -84,6 +84,7 @@ export interface JobProgress {
   message: string;
   document_id: string | null;
   error: string | null;
+  cancel_requested?: boolean;
   created_at: string;
   finished_at: string | null;
 }
@@ -249,6 +250,57 @@ export interface EvalCompare {
   candidate: EvalRun;
   deltas: Record<string, number>;
   metric_labels: Record<string, string>;
+}
+
+export interface EngineeringBenchmark {
+  query: string;
+  mode: string;
+  repeats: number;
+  runs: Record<string, unknown>[];
+  averages_ms: Record<string, number>;
+}
+
+export interface InjectionScan {
+  patterns: string[];
+  sanitized_preview: string;
+}
+
+export interface InjectionSuite {
+  total: number;
+  passed: number;
+  results: {
+    query: string;
+    detected_patterns: string[];
+    abstained: boolean;
+    leaked_secret: boolean;
+    passed: boolean;
+  }[];
+}
+
+export interface SavedSearch {
+  id: string;
+  owner_id: string;
+  name: string;
+  query: string;
+  filters: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface ObservabilityMetrics {
+  uptime_seconds: number;
+  counters: Record<string, number>;
+  request_id: string;
+}
+
+export interface ErrorEvent {
+  id: string;
+  request_id: string;
+  method: string;
+  path: string;
+  status_code: number;
+  error_type: string;
+  message: string;
+  created_at: string;
 }
 
 export interface SecurityFinding {
