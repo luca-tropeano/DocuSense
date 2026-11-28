@@ -9,7 +9,7 @@ Oltre alla chat, DocuSense include workspace condivisi, versioning, OCR, analisi
 | Livello | Tecnologia |
 | --- | --- |
 | Backend | Python 3.11, FastAPI, SQLAlchemy async, Pydantic v2 |
-| Database | PostgreSQL 16 + pgvector (HNSW + indice Full Text) |
+| Database | PostgreSQL 16 o 18 + pgvector (HNSW + indice Full Text); verificato su Neon PostgreSQL 18.7 |
 | LLM / Embeddings | Ollama locale (`llama3.2` + `nomic-embed-text`, 768 dimensioni) |
 | OCR | PyMuPDF + Tesseract (`ita+eng`) nel container backend |
 | Anteprima visiva | PDF/TXT originali, DOCX/XLSX convertiti in PDF con LibreOffice nel container backend |
@@ -191,9 +191,9 @@ Il test `test_privacy.py` verifica la rimozione dei pattern noti, la sanificazio
 
 `docker-compose.prod.yml` avvia solo Caddy, backend e frontend: il database non è più un container locale e Ollama resta su un host separato (il profilo `local-ollama` serve solo per test).
 
-1. Crea su Neon un progetto **PostgreSQL 16** con l'estensione `pgvector`.
+1. Crea su Neon un progetto **PostgreSQL 16 o 18** con l'estensione `pgvector`. La configurazione di test è stata verificata su PostgreSQL 18.7 con `pgvector` 0.8.7.
 2. Verifica che l'utente usato da DocuSense possa eseguire `CREATE EXTENSION IF NOT EXISTS vector` e creare un indice HNSW: `init_db()` lo fa all'avvio. Se il piano non lo consente, crea l'estensione e l'indice con un ruolo amministrativo prima di avviare il backend.
-3. Copia l'URL di connessione in `DATABASE_URL`, aggiungendo `?sslmode=require`. Non esporre la porta 5432: usa IP allowlist/accesso privato del provider.
+3. Copia l'URL di connessione in `DATABASE_URL`. Neon fornisce `sslmode=require&channel_binding=require`: il backend li converte automaticamente in `ssl=require` per il dialetto asyncpg di SQLAlchemy, quindi puoi incollare l'URL così com'è. Non esporre la porta 5432: usa IP allowlist/accesso privato del provider.
 4. Imposta `SITE_ADDRESS` (es. `app.tuodominio.it`) e `ADMIN_EMAIL`. Caddy emette il certificato e manda `/api/*`, `/docs` e `/openapi.json` al backend, tutto il resto al frontend.
 5. Lascia `NEXT_PUBLIC_API_URL` **vuoto**: il frontend chiama lo stesso origin, quindi non servono CORS tra domini diversi.
 6. Aggiorna i redirect OAuth presso i provider a `https://<SITE_ADDRESS>/api/auth/oauth/<provider>/callback` e imposta `OAUTH_REDIRECT_BASE_URL` e `FRONTEND_URL` con lo stesso URL pubblico: con SSO attivo il backend si rifiuta di partire se usa HTTP su un host pubblico.
@@ -202,11 +202,13 @@ Il test `test_privacy.py` verifica la rimozione dei pattern noti, la sanificazio
 Verifica manuale consigliata su un database Neon di test (converti l'URL `postgresql+asyncpg://` in `postgresql://` per `psql`):
 
 ```bash
-psql "$NEON_PSQL_URL?sslmode=require" -c "SHOW ssl;"
+psql "$NEON_PSQL_URL?sslmode=require" -c "SELECT version();"
 psql "$NEON_PSQL_URL?sslmode=require" -c "SELECT extname, extversion FROM pg_extension WHERE extname = 'vector';"
-psql "$NEON_PSQL_URL?sslmode=require" -c "SELECT indexname FROM pg_indexes WHERE indexname IN ('ix_chunks_embedding_hnsw', 'ix_chunks_content_fts');"
-psql "$NEON_PSQL_URL?sslmode=require" -c "SELECT has_schema_privilege(current_user, current_schema(), 'CREATE'), has_table_privilege(current_user, 'chunks', 'SELECT, INSERT, UPDATE, DELETE');"
+psql "$NEON_PSQL_URL?sslmode=require" -c "SELECT indexname, indexdef FROM pg_indexes WHERE indexname IN ('ix_chunks_embedding_hnsw', 'ix_chunks_content_fts');"
+psql "$NEON_PSQL_URL?sslmode=require" -c "SELECT has_schema_privilege(current_user, current_schema(), 'CREATE'), has_table_privilege(current_user, 'public.chunks', 'SELECT, INSERT, UPDATE, DELETE');"
 ```
+
+`SHOW ssl` e `pg_stat_ssl` non sono attendibili come verifica della singola connessione Neon: il TLS termina al proxy del provider. La verifica corretta è lato client: `sslmode=require` deve riuscire e `sslmode=disable` deve essere rifiutato; in alternativa usare `sslmode=verify-full` con i CA di sistema.
 
 ```bash
 curl -fsS https://<SITE_ADDRESS>/api/health
@@ -214,6 +216,8 @@ docker compose -f docker-compose.prod.yml logs -f backend
 ```
 
 Prima di considerare conclusa la migrazione, esegui una **prova di restore** del backup Neon in un database di test e verificare che `init_db()`, una ricerca e una chat funzionino lì. Il backup configurato ma mai ripristinato non è una verifica.
+
+Verifica eseguita il 2026-11-28 su un progetto Neon di test in `eu-central-1`: connessione TLS lato client OK, `pgvector` 0.8.7 presente, indici HNSW e FTS corretti, ruolo applicativo con `CREATEDB` e permessi di scrittura. Restore drill completato con `pg_dump`/`psql` 18 su un secondo database: marker di prova, estensione, indici e 19 tabelle ripristinati; `init_db()` ripetuto sul database ripristinato non ha prodotto modifiche. Restano da verificare in fase di deploy reale la ricerca/chat end-to-end e l'IP allowlist.
 
 ## Architettura
 

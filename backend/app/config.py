@@ -1,6 +1,7 @@
 from functools import lru_cache
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse, urlsplit, urlunsplit
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -76,6 +77,39 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env", env_file_encoding="utf-8", extra="ignore"
     )
+
+    @field_validator("database_url")
+    @classmethod
+    def normalize_asyncpg_tls(cls, value: str) -> str:
+        """Adatta le URL Neon al dialetto asyncpg di SQLAlchemy.
+
+        Neon fornisce `sslmode=require&channel_binding=require`, che è corretto
+        per libpq/psql ma non per `postgresql+asyncpg://`: qui il parametro
+        equivalente è `ssl=require` e `channel_binding` non è supportato.
+        """
+        if "postgresql+asyncpg" not in value:
+            return value
+        parts = urlsplit(value)
+        pairs = parse_qsl(parts.query, keep_blank_values=True)
+        has_ssl = any(key == "ssl" for key, _ in pairs)
+        normalized: list[tuple[str, str]] = []
+        for key, item in pairs:
+            if key == "sslmode":
+                if not has_ssl:
+                    normalized.append(("ssl", item))
+            elif key == "channel_binding":
+                continue
+            else:
+                normalized.append((key, item))
+        return urlunsplit(
+            (
+                parts.scheme,
+                parts.netloc,
+                parts.path,
+                urlencode(normalized),
+                parts.fragment,
+            )
+        )
 
     @property
     def cors_origin_list(self) -> list[str]:
