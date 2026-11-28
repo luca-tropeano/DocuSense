@@ -66,7 +66,7 @@ L'interfaccia è pensata anche per studenti delle scuole superiori e dell'univer
 - **Performance**: benchmark della latenza per fase (embedding, ricerca vettoriale, Full Text, rerank, generazione) con ripetizioni configurabili
 - **Chat veloce**: hybrid senza rerank LLM, modello di embedding scaricato dopo l'uso e LLM precaricato con `keep_alive`; rewrite LLM solo per follow-up reali e `num_predict` limitato. Su CPU locale la risposta streaming passa da ~128 s a ~7-10 s (primo token), senza modificare la qualità dei benchmark/eval
 - **Isolamento**: retrieval, ACL, progetti e chat filtrati per utente; gli admin possono leggere tutti i documenti ma non le chat altrui
-- **CI/CD**: GitHub Actions esegue compilazione, unit test, typecheck, lint e build Docker; su `main` pubblica le immagini su GHCR
+- **CI/CD**: GitHub Actions esegue compilazione, unit test, typecheck, lint e build Docker; su `main` o `master` pubblica le immagini su GHCR
 
 ### Strumenti AI
 - **Confronto documenti** (2-4 file) con tabella degli aspetti e fonti verificabili
@@ -221,6 +221,16 @@ Fuori da `PRIVACY_MODE=anon` gli originali restano necessari per anteprime e ril
 5. Lascia `NEXT_PUBLIC_API_URL` **vuoto**: il frontend chiama lo stesso origin, quindi non servono CORS tra domini diversi.
 6. Aggiorna i redirect OAuth presso i provider a `https://<SITE_ADDRESS>/api/auth/oauth/<provider>/callback` e imposta `OAUTH_REDIRECT_BASE_URL` e `FRONTEND_URL` con lo stesso URL pubblico: con SSO attivo il backend si rifiuta di partire se usa HTTP su un host pubblico.
 7. Avvia con `docker compose -f docker-compose.prod.yml --env-file .env up -d --build`.
+
+### Checkpoint `release-candidate`
+
+Prima di pubblicare il servizio, esegui il gate di preflight sull'ambiente di produzione:
+
+```bash
+python scripts/release_preflight.py /percorso/.env.di.produzione
+```
+
+Lo script controlla solo forma e coerenza (non stampa segreti): database remoto con TLS, dominio pubblico, API same-origin, chiave di cifratura, Ollama non pubblico, CI abilitata sul branch attivo e remote Git presente. Segnala inoltre le azioni che non possono essere automatizzate senza accesso esterno: rotazione della password Neon se è stata condivisa, conoscenza dell'IP di uscita del backend per l'allowlist, verifica HTTPS end-to-end e publishing GHCR. Il checkpoint è pronto solo quando non restano voci `KO` o `MANUALE`.
 
 Verifica manuale consigliata su un database Neon di test (converti l'URL `postgresql+asyncpg://` in `postgresql://` per `psql`):
 
