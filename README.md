@@ -174,6 +174,13 @@ Le variabili principali sono in `.env`:
 
 Con `PRIVACY_MODE=anon` DocuSense **non scrive dati identificabili nel database, nei log né li invia a Ollama**. Il comportamento RAG resta invariato: cambia solo il percorso dei dati.
 
+| Aspetto | Modalità anonima (`PRIVACY_MODE=anon`) | Modalità non anonima (`PRIVACY_MODE` diverso da `anon`) |
+| --- | --- | --- |
+| Originali | Non conservati: solo staging temporaneo sanificato ed eliminato | Conservati ma cifrati AES-256-GCM con `STORAGE_ENCRYPTION_KEY` |
+| Anteprime | Disabilitate lato API | Cifrate anch'esse; rendering su byte decrittati in memoria |
+| Dati persistiti | Sanificati prima di DB, log, job e Ollama; fail-closed se la redaction non è affidabile | Originali e metadati accessibili solo agli utenti autorizzati |
+| Account | Identificativi opachi `anon-…` | Email e SSO abituali |
+
 - **Database nuovo obbligatorio**: all'avvio il backend blocca se trova utenti o identità SSO con email reale. Non attivare `anon` su un database esistente.
 - **NER italiano obbligatorio**: `spacy` e `it_core_news_sm` sono nei requirements. Se il modello non è disponibile, upload, chat, eval e riassunti vengono bloccati con un messaggio chiaro invece di salvare testo non verificato.
 - **Sanificazione prima di ogni scrittura**: nome file, focus, chunk, riassunti, tag, domande, risposte, citazioni, feedback, audit, job, errori e casi di eval sono sanificati; ogni risultato viene riverificato prima di essere accettato.
