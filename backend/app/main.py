@@ -7,6 +7,7 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -131,8 +132,15 @@ async def health() -> dict[str, str | bool]:
 
 @app.get("/api/config", tags=["info"])
 async def public_config(db: AsyncSession = Depends(get_db)) -> dict[str, str | bool]:
-    """Flag non sensibili usati dal frontend per adattare l'interfaccia."""
-    users = await db.scalar(select(func.count()).select_from(User)) or 0
+    """Flag non sensibili usati dal frontend per adattare l'interfaccia.
+
+    Un database momentaneamente irraggiungibile non deve bloccare la lettura
+    dei flag: in modalità desktop il setup resta obbligatorio (fail closed).
+    """
+    try:
+        users = await db.scalar(select(func.count()).select_from(User)) or 0
+    except SQLAlchemyError:
+        users = 0
     return {
         "privacy_mode": "anon" if settings.privacy_anon else "off",
         "preview_enabled": settings.preview_enabled,

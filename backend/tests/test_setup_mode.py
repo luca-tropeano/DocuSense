@@ -5,6 +5,7 @@ import unittest
 from unittest import mock
 
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import settings, Settings
 from app.database import get_db
@@ -20,6 +21,13 @@ class _CountSession:
 
     async def scalar(self, statement: object) -> int:
         return self.count
+
+
+class _BrokenSession:
+    """Sessione che simula un database temporaneamente irraggiungibile."""
+
+    async def scalar(self, statement: object) -> object:
+        raise SQLAlchemyError("database non raggiungibile")
 
 
 class _RegistrationSession:
@@ -52,6 +60,18 @@ class SetupModeTests(unittest.TestCase):
         self.assertEqual(Settings(app_mode=" SINGLE_USER ").app_mode, "single_user")
         with self.assertRaises(ValueError):
             Settings(app_mode="altro")
+
+    def test_public_config_survives_database_outage(self) -> None:
+        with mock.patch.object(settings, "app_mode", "single_user"):
+            app.dependency_overrides[get_db] = lambda: _BrokenSession()
+            try:
+                response = TestClient(app).get("/api/config")
+                self.assertEqual(response.status_code, 200)
+                body = response.json()
+                self.assertEqual(body["app_mode"], "single_user")
+                self.assertIs(body["setup_required"], True)
+            finally:
+                app.dependency_overrides.clear()
 
     def test_register_is_blocked_after_owner(self) -> None:
         with mock.patch.object(settings, "app_mode", "single_user"):
