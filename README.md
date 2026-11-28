@@ -174,7 +174,7 @@ Con `PRIVACY_MODE=anon` DocuSense **non scrive dati identificabili nel database,
 - **Database nuovo obbligatorio**: all'avvio il backend blocca se trova utenti o identità SSO con email reale. Non attivare `anon` su un database esistente.
 - **NER italiano obbligatorio**: `spacy` e `it_core_news_sm` sono nei requirements. Se il modello non è disponibile, upload, chat, eval e riassunti vengono bloccati con un messaggio chiaro invece di salvare testo non verificato.
 - **Sanificazione prima di ogni scrittura**: nome file, focus, chunk, riassunti, tag, domande, risposte, citazioni, feedback, audit, job, errori e casi di eval sono sanificati; ogni risultato viene riverificato prima di essere accettato.
-- **Originali**: il file grezzo resta solo in `/app/uploads/staging` per il tempo del job e viene eliminato al termine o in caso di errore; all'avvio vengono rimossi i residui. La copia persistente contiene solo testo sanificato. Anteprime di file/render/pagine sono disabilitate lato API.
+- **Originali**: il file grezzo resta solo in `/app/uploads/staging` per il tempo del job e viene eliminato subito dopo la sanificazione, in caso di errore, annullamento o riavvio. All'avvio vengono rimossi gli orfani, preservando però i grezzi dei job `queued`/`running` ripristinati. Un cleanup periodico rimuove i file più vecchi di `STAGING_CLEANUP_MAX_AGE_SECONDS` (impostare una soglia maggiore della durata massima di un job), preservando comunque i file dei job `queued`/`running`. La copia persistente contiene solo testo sanificato. Anteprime di file/render/pagine sono disabilitate lato API.
 - **Account opachi**: email, subject SSO e nominativo sono trasformati in identificativi `anon-…` con HMAC basato su `JWT_SECRET`, che in anon non può essere quello predefinito. Ruotando `JWT_SECRET` gli account anonimi vanno ricreati: l'email mostrata all'utente è quella opaca da usare per il login.
 - **Audit e osservabilità**: IP e `X-Request-ID` forniti dal client non vengono memorizzati; i dettagli liberi sono sanificati anche nei valori annidati.
 - **Streaming**: in anon il testo del modello viene sanificato come un blocco unico prima di essere inviato al client e salvato, evitando fughe dovute a identificativi spezzati tra frammenti SSE.
@@ -186,6 +186,10 @@ cd backend && python -m unittest discover -s tests -v
 ```
 
 Il test `test_privacy.py` verifica la rimozione dei pattern noti, la sanificazione condivisa usata da audit/job/chat/eval, i nomi file opachi, la pulizia dello staging e il fail-closed senza NER.
+
+`test_privacy_adversarial.py` copre casi non banali: separatori insoliti e zero-width space, obfuscazioni `(at)`/`(dot)`, date di nascita riconosciute dal contesto, tabelle/intestazioni/piè di pagina DOCX, nomi di foglio e celle XLSX, testo OCR, payload inviati a Ollama e redaction inaffidabile (il documento viene bloccato). `test_staging_recovery.py` copre crash durante upload/OCR, job falliti o annullati, errore di sanificazione, fingerprint stabile dopo riavvio e cleanup periodico.
+
+La modalità anonima elimina gli identificativi rilevabili dai pattern implementati e dal modello NER italiano. Non costituisce una garanzia matematica assoluta contro identificativi non convenzionali non riconosciuti dal modello: per questo ogni output viene riverificato e, se resta un dato rilevabile, l'elaborazione si ferma invece di indicizzare parzialmente.
 
 ## Deploy HTTPS con database remoto (Neon)
 

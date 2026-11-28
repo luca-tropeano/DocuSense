@@ -1,7 +1,9 @@
 """Test di leakage e fail-closed della modalità anonima."""
 
 import json
+import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -194,8 +196,28 @@ class PrivacyTests(unittest.TestCase):
                 staging.mkdir()
                 raw = staging / "documento.pdf"
                 raw.write_bytes(b"contenuto grezzo")
-                self.assertEqual(cleanup_staging(), 1)
+                # All'avvio DocuSense passa 0: dopo un crash tutto lo staging è orfano.
+                self.assertEqual(cleanup_staging(0), 1)
                 self.assertFalse(raw.exists())
+
+    def test_staging_ttl_keeps_recent_files(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            with (
+                patch.object(settings, "upload_dir", folder),
+                patch.object(settings, "staging_cleanup_max_age_seconds", 60),
+            ):
+                staging = Path(folder) / "staging"
+                staging.mkdir()
+                recent = staging / "recente.pdf"
+                old = staging / "vecchio.pdf"
+                recent.write_bytes(b"occupato")
+                old.write_bytes(b"orfano")
+                old_time = time.time() - 7200
+                os.utime(old, (old_time, old_time))
+
+                self.assertEqual(cleanup_staging(), 1)
+                self.assertTrue(recent.exists())
+                self.assertFalse(old.exists())
 
 
 if __name__ == "__main__":

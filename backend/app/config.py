@@ -50,6 +50,11 @@ class Settings(BaseSettings):
     # Coda job persistente (worker in-process, senza Redis/Celery).
     job_max_attempts: int = 3
     job_poll_seconds: float = 1.0
+    # I grezzi in staging non devono sopravvivere a un arresto improvviso.
+    # La soglia deve essere maggiore della durata massima di un job: il cleanup
+    # periodico rimuove solo file più vecchi di questo intervallo.
+    staging_cleanup_max_age_seconds: int = 3600
+    staging_cleanup_interval_seconds: int = 300
 
     cors_origins: str = "http://localhost:3000"
 

@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import re
 import secrets
+import time
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -55,12 +56,37 @@ _DATE_CONTEXT = re.compile(
     r"(nascit|nato il|data di nascita|rilasciat|numero documento|documento d'identit)",
     re.IGNORECASE,
 )
+_DATE_RE = re.compile(r"\b\d{1,2}[\s./-]\d{1,2}[\s./-]\d{2,4}\b")
 
-# Il modello italiano etichetta erroneamente alcune sigle tecniche come luoghi.
+# Il modello italiano etichetta erroneamente alcune sigle e etichette di campo.
 _NER_FALSE_POSITIVES = {"IBAN", "CF", "TEL", "TEL.", "P.IVA", "PIVA"}
+_NER_FALSE_POSITIVE_RE = re.compile(
+    r"^(?:TABELLA|CODICE|CONTATTO|RIGA|FOGLIO|PAGINA|PARAGRAFO|INTESTAZIONE)"
+    r"(?:\s*\d+)?$",
+    re.IGNORECASE,
+)
 
 # I token generati non sono dati: il NER può etichettarli come entità (es. "TELEFONO_x").
 _TOKEN_RE = re.compile(r"\[[A-Z_]+_[0-9a-f]{8}\]")
+
+# OCR e testo copiato da PDF possono inserire spazi attorno ai separatori o
+# scrivere "(at)"/"(dot)". Questi pattern strutturati vengono cercati anche in
+# una vista compatta del testo, con una mappa degli indici originali.
+_OBFUSCATED_SEPARATOR_RE = re.compile(
+    r"(?i)(?:\(\s*at\s*\)|\[\s*at\s*\]|\(\s*dot\s*\)|\[\s*dot\s*\])"
+)
+_ZERO_WIDTH = {"\u200b", "\u200c", "\u200d", "\ufeff"}
+_COMPACT_KINDS = {
+    "private_key",
+    "aws_access_key",
+    "github_token",
+    "jwt",
+    "credit_card",
+    "fiscal_code",
+    "iban",
+    "email",
+    "phone",
+}
 
 
 class SanitizationError(RuntimeError):
@@ -100,10 +126,12 @@ def _token(kind: str, value: str) -> str:
     return f"[{_LABELS.get(kind, 'DATO')}_{digest}]"
 
 
-def _regex_spans(text: str) -> list[tuple[int, int, str, str]]:
+def _regex_spans(
+    text: str, kinds: set[str] | None = None
+) -> list[tuple[int, int, str, str]]:
     spans: list[tuple[int, int, str, str]] = []
     for kind, _severity, pattern in PATTERNS:
-        if kind in _SKIP_KINDS:
+        if kind in _SKIP_KINDS or (kinds is not None and kind not in kinds):
             continue
         for match in pattern.finditer(text):
             value = match.group(0)
@@ -119,7 +147,8 @@ def _ner_spans(text: str) -> list[tuple[int, int, str, str]]:
         return []
     spans: list[tuple[int, int, str, str]] = []
     for ent in nlp(text).ents:
-        if ent.text.strip().upper() in _NER_FALSE_POSITIVES:
+        label = ent.text.strip().upper()
+        if label in _NER_FALSE_POSITIVES or _NER_FALSE_POSITIVE_RE.fullmatch(label):
             continue
         kind = _NER_LABELS.get(ent.label_)
         if kind is None:
@@ -144,6 +173,40 @@ def _resolve_overlaps(spans: list[tuple[int, int, str, str]]) -> list[tuple[int,
     return chosen
 
 
+def _compact_text(text: str) -> tuple[str, list[int]]:
+    """Vista compatta per OCR/testo copiato, con mappa degli indici originali."""
+    chars: list[str] = []
+    mapping: list[int] = []
+    position = 0
+
+    def append_plain(start: int, end: int) -> None:
+        for index in range(start, end):
+            char = text[index]
+            if char.isspace() or char in _ZERO_WIDTH:
+                continue
+            chars.append(char)
+            mapping.append(index)
+
+    for match in _OBFUSCATED_SEPARATOR_RE.finditer(text):
+        append_plain(position, match.start())
+        hint = "@" if "at" in match.group(0).lower() else "."
+        chars.append(hint)
+        mapping.append(match.start())
+        position = match.end()
+    append_plain(position, len(text))
+    return "".join(chars), mapping
+
+
+def _context_date_spans(text: str) -> list[tuple[int, int, str, str]]:
+    """Date di nascita/esposizione documento riconosciute dal contesto."""
+    spans: list[tuple[int, int, str, str]] = []
+    for match in _DATE_RE.finditer(text):
+        context = text[max(0, match.start() - 80) : match.end() + 40]
+        if _DATE_CONTEXT.search(context):
+            spans.append((match.start(), match.end(), "birth_date", match.group(0)))
+    return spans
+
+
 def _all_spans(text: str) -> list[tuple[int, int, str, str]]:
     # I pattern strutturati valgono più del NER: se si sovrappongono, vince il regex.
     tokens = [(match.start(), match.end()) for match in _TOKEN_RE.finditer(text)]
@@ -152,6 +215,25 @@ def _all_spans(text: str) -> list[tuple[int, int, str, str]]:
         return any(token_start <= start and end <= token_end for token_start, token_end in tokens)
 
     spans = [span for span in _regex_spans(text) if not inside_token(span[0], span[1])]
+    spans.extend(
+        span for span in _context_date_spans(text) if not inside_token(span[0], span[1])
+    )
+
+    compact, mapping = _compact_text(text)
+    if compact != text:
+        compact_spans = list(_regex_spans(compact, _COMPACT_KINDS))
+        compact_spans.extend(_context_date_spans(compact))
+        for start, end, kind, _value in compact_spans:
+            if start >= len(mapping) or end - 1 >= len(mapping):
+                continue
+            original_start = mapping[start]
+            original_end = mapping[end - 1] + 1
+            if inside_token(original_start, original_end):
+                continue
+            spans.append(
+                (original_start, original_end, kind, text[original_start:original_end])
+            )
+
     occupied = [(start, end) for start, end, _kind, _value in spans]
     for start, end, kind, value in _ner_spans(text):
         if inside_token(start, end):
@@ -211,16 +293,48 @@ def sanitized_storage_path(document_id: object) -> Path:
     return Path(settings.upload_dir) / f"{document_id}.anon.txt"
 
 
-def cleanup_staging() -> int:
-    """Elimina i grezzi rimasti in staging dopo un arresto improvviso."""
+def cleanup_document_staging(document_id: object) -> int:
+    """Rimuove ogni grezzo di un documento, anche dopo il cambio di stored_path."""
     root = Path(settings.upload_dir) / "staging"
     if not root.is_dir():
         return 0
     removed = 0
-    for path in root.iterdir():
+    for path in root.glob(f"{document_id}.*"):
         if path.is_file():
             path.unlink(missing_ok=True)
             removed += 1
+    return removed
+
+
+def cleanup_staging(
+    max_age_seconds: float | None = None, preserve: set[str] | None = None
+) -> int:
+    """Elimina i grezzi rimasti in staging dopo un arresto improvviso.
+
+    Con ``max_age_seconds=None`` usa la soglia configurata: il cleanup periodico
+    lascia intatti i file dei job ancora in corso. Passare ``0`` all'avvio per
+    rimuovere gli orfani, preservando però i documenti dei job ripristinati.
+    """
+    root = Path(settings.upload_dir) / "staging"
+    if not root.is_dir():
+        return 0
+    ttl = (
+        settings.staging_cleanup_max_age_seconds
+        if max_age_seconds is None
+        else max_age_seconds
+    )
+    protected = preserve or set()
+    now = time.time()
+    removed = 0
+    for path in root.iterdir():
+        if not path.is_file():
+            continue
+        if path.stem in protected:
+            continue
+        if ttl > 0 and now - path.stat().st_mtime <= ttl:
+            continue
+        path.unlink(missing_ok=True)
+        removed += 1
     return removed
 
 

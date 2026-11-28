@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
@@ -18,6 +19,8 @@ from app.services.ingestion import Segment, chunk_segments, extract_segments
 from app.services.ollama import embed
 from app.services.privacy import (
     SanitizationError,
+    cleanup_document_staging,
+    cleanup_staging,
     sanitized_storage_path,
     sanitize_optional,
     sanitize_or_raise,
@@ -396,14 +399,11 @@ async def run_job(db: AsyncSession, job: Job) -> None:
     )
     await db.commit()
 
-    # Il grezzo non può sopravvivere al job, nemmeno in caso di errore.
+    # Il grezzo non può sopravvivere al job, nemmeno dopo che stored_path è
+    # stato sostituito dalla copia sanificata.
     if settings.privacy_anon and job.document_id:
         try:
-            document = await db.get(Document, job.document_id)
-            if document is not None and document.stored_path:
-                path = Path(document.stored_path)
-                if path.parent.name == "staging":
-                    path.unlink(missing_ok=True)
+            cleanup_document_staging(job.document_id)
         except Exception:  # noqa: BLE001 - pulizia best-effort, senza log PII
             logger.error("Pulizia staging non riuscita per il job %s", job.id)
 
@@ -421,9 +421,27 @@ async def claim_next_job(db: AsyncSession) -> Job | None:
 
 async def worker_loop() -> None:
     """Worker in-process: elabora la coda finché il backend è attivo."""
+    last_cleanup = time.monotonic()
     while True:
         try:
             async with AsyncSessionLocal() as db:
+                if settings.privacy_anon and (
+                    time.monotonic() - last_cleanup
+                    >= settings.staging_cleanup_interval_seconds
+                ):
+                    active_ids = (
+                        await db.scalars(
+                            select(Job.document_id).where(
+                                Job.status.in_(("queued", "running")),
+                                Job.document_id.is_not(None),
+                            )
+                        )
+                    ).all()
+                    preserve = {str(document_id) for document_id in active_ids}
+                    removed = await asyncio.to_thread(cleanup_staging, None, preserve)
+                    last_cleanup = time.monotonic()
+                    if removed:
+                        logger.info("Rimossi %d file di staging scaduti", removed)
                 job = await claim_next_job(db)
                 if job is not None:
                     await run_job(db, job)

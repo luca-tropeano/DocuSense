@@ -4,9 +4,11 @@ from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import select
 
 from app.config import settings
 from app.database import AsyncSessionLocal, init_db
+from app.models import Job
 from app.observability import ObservabilityMiddleware
 from app.routers import (
     admin,
@@ -44,7 +46,18 @@ async def lifespan(app: FastAPI):
     if settings.privacy_anon:
         async with AsyncSessionLocal() as account_db:
             await ensure_anonymous_accounts(account_db)
-        removed = await asyncio.to_thread(cleanup_staging)
+            active_ids = (
+                await account_db.scalars(
+                    select(Job.document_id).where(
+                        Job.status.in_(("queued", "running")),
+                        Job.document_id.is_not(None),
+                    )
+                )
+            ).all()
+        # Dopo un arresto improvviso i grezzi dei job ripristinati devono
+        # sopravvivere: gli altri sono orfani e vengono rimossi subito.
+        preserve = {str(document_id) for document_id in active_ids}
+        removed = await asyncio.to_thread(cleanup_staging, 0, preserve)
         if removed:
             logger.info("Rimossi %d file grezzi rimasti in staging", removed)
     # Il download dei modelli può richiedere diversi minuti: non blocchiamo l'API.

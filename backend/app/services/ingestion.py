@@ -125,6 +125,35 @@ def extract_docx(path: Path) -> tuple[list[Segment], int, bool]:
                 Segment(content, row_number=row_no, section=section)
             )
 
+    # Intestazioni e piè di pagina possono contenere nominativi che non compaiono
+    # nel corpo: vanno indicizzati (e quindi sanificati) come il resto del testo.
+    for section_no, doc_section in enumerate(document.sections, start=1):
+        for label, container in (
+            ("Intestazione", doc_section.header),
+            ("Piè di pagina", doc_section.footer),
+        ):
+            section_name = f"{label} {section_no}"
+            for para_no, paragraph in enumerate(container.paragraphs, start=1):
+                content = _clean(paragraph.text)
+                if len(content) >= 15:
+                    segments.append(
+                        Segment(
+                            content,
+                            paragraph_index=para_no,
+                            section=section_name,
+                        )
+                    )
+            for table in container.tables:
+                for row_no, row in enumerate(table.rows, start=1):
+                    cells = [_clean(cell.text) for cell in row.cells]
+                    cells = [cell for cell in cells if cell]
+                    if not cells:
+                        continue
+                    content = f"{section_name}, riga {row_no}: " + " | ".join(cells)
+                    segments.append(
+                        Segment(content, row_number=row_no, section=section_name)
+                    )
+
     return segments, 0, False
 
 
