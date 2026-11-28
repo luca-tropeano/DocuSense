@@ -15,6 +15,8 @@ from app.schemas import (
     ProjectOut,
 )
 from app.services.access import get_accessible_project
+from app.services.accounts import account_email
+from app.services.privacy import sanitize_or_raise
 
 router = APIRouter(prefix="/projects", tags=["progetti"])
 
@@ -46,8 +48,10 @@ async def create_project(
     db: AsyncSession = Depends(get_db),
 ) -> ProjectOut:
     project = Project(
-        name=payload.name.strip(),
-        description=payload.description,
+        name=sanitize_or_raise(payload.name.strip()),
+        description=(
+            sanitize_or_raise(payload.description) if payload.description else None
+        ),
         owner_id=current_user.id,
     )
     db.add(project)
@@ -132,7 +136,9 @@ async def add_member(
     db: AsyncSession = Depends(get_db),
 ) -> list[ProjectMemberOut]:
     project = await get_accessible_project(db, project_id, current_user, owner_only=True)
-    user = await db.scalar(select(User).where(User.email == payload.email.lower()))
+    user = await db.scalar(
+        select(User).where(User.email == account_email(payload.email))
+    )
     if user is None:
         raise HTTPException(status_code=404, detail="Utente non trovato")
     if user.id == project.owner_id:

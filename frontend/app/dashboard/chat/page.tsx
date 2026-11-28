@@ -455,8 +455,27 @@ export default function ChatPage() {
                     Fai una domanda ai tuoi documenti
                   </p>
                   <p className="mt-1 text-xs text-slate-500">
-                    Ad esempio: “Quali sono i termini di pagamento?”
+                    Scegli una domanda di esempio o scrivi la tua.
                   </p>
+                  <div className="mt-4 flex flex-wrap justify-center gap-2">
+                    {[
+                      "Quali sono i termini di pagamento?",
+                      "Quali sono le scadenze principali?",
+                      "Riassumi i punti più importanti",
+                    ].map((suggestion) => (
+                      <button
+                        key={suggestion}
+                        type="button"
+                        onClick={() => {
+                          setInput(suggestion);
+                          textareaRef.current?.focus();
+                        }}
+                        className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-600 shadow-sm transition hover:border-brand-300 hover:text-brand-700"
+                      >
+                        {suggestion}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               ) : (
                 <div className="mx-auto max-w-3xl space-y-5">

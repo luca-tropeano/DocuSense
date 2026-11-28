@@ -23,18 +23,24 @@ import Spinner from "@/components/Spinner";
 import { useAuth } from "@/lib/auth";
 
 const navItems = [
-  { href: "/dashboard", label: "Panoramica / Documenti", icon: LayoutDashboard },
-  { href: "/dashboard/chat", label: "Chat", icon: MessageSquareText },
-  { href: "/dashboard/search", label: "Ricerca", icon: Search },
-  { href: "/dashboard/projects", label: "Progetti", icon: FolderKanban },
-  { href: "/dashboard/tools", label: "Strumenti AI", icon: Sparkles },
-  { href: "/dashboard/security", label: "Sicurezza", icon: ShieldCheck },
-  { href: "/dashboard/audit", label: "Audit log", icon: History },
-  { href: "/dashboard/eval", label: "Qualità RAG", icon: Target },
-  { href: "/dashboard/engineering", label: "Engineering", icon: Network },
-  { href: "/dashboard/profile", label: "Profilo e accesso", icon: UserRound },
-  { href: "/dashboard/admin", label: "Utenti", icon: Users, adminOnly: true },
-];
+  { href: "/dashboard", label: "Documenti", icon: LayoutDashboard, group: "main" },
+  { href: "/dashboard/chat", label: "Chat", icon: MessageSquareText, group: "main" },
+  { href: "/dashboard/search", label: "Ricerca", icon: Search, group: "main" },
+  { href: "/dashboard/projects", label: "Progetti", icon: FolderKanban, group: "more" },
+  { href: "/dashboard/tools", label: "Strumenti AI", icon: Sparkles, group: "more" },
+  { href: "/dashboard/security", label: "Sicurezza", icon: ShieldCheck, group: "more" },
+  { href: "/dashboard/audit", label: "Audit log", icon: History, group: "more" },
+  { href: "/dashboard/eval", label: "Qualità RAG", icon: Target, group: "more" },
+  { href: "/dashboard/engineering", label: "Engineering", icon: Network, group: "more" },
+  { href: "/dashboard/profile", label: "Profilo e accesso", icon: UserRound, group: "more" },
+  {
+    href: "/dashboard/admin",
+    label: "Utenti",
+    icon: Users,
+    group: "more",
+    adminOnly: true,
+  },
+] as const;
 
 function pageTitle(pathname: string): string {
   if (pathname.startsWith("/dashboard/chat")) return "Chat";
@@ -86,6 +92,32 @@ export default function DashboardLayout({
     .map((part) => part[0]?.toUpperCase())
     .join("");
 
+  const renderNavItems = (group: "main" | "more") =>
+    navItems
+      .filter((item) => item.group === group)
+      .filter(
+        (item) =>
+          !("adminOnly" in item && item.adminOnly) || user?.role === "admin",
+      )
+      .map(({ href, label, icon: Icon }) => {
+        const active =
+          href === "/dashboard" ? pathname === href : pathname.startsWith(href);
+        return (
+          <Link
+            key={href}
+            href={href}
+            className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
+              active
+                ? "bg-brand-600 text-white shadow-sm"
+                : "text-slate-400 hover:bg-white/5 hover:text-white"
+            }`}
+          >
+            <Icon size={18} />
+            {label}
+          </Link>
+        );
+      });
+
   const sidebar = (
     <div className="flex h-full flex-col bg-slate-900 text-slate-200">
       <div className="flex items-center gap-3 border-b border-white/10 px-6 py-5">
@@ -103,30 +135,15 @@ export default function DashboardLayout({
         </button>
       </div>
 
-      <nav className="flex-1 space-y-1 px-3 py-6">
+      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-6">
         <p className="mb-3 px-3 text-[11px] font-semibold uppercase tracking-widest text-slate-500">
-          Workspace
+          Principale
         </p>
-        {navItems
-          .filter((item) => !item.adminOnly || user?.role === "admin")
-          .map(({ href, label, icon: Icon }) => {
-            const active =
-              href === "/dashboard" ? pathname === href : pathname.startsWith(href);
-            return (
-              <Link
-                key={href}
-                href={href}
-                className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
-                  active
-                    ? "bg-brand-600 text-white shadow-sm"
-                    : "text-slate-400 hover:bg-white/5 hover:text-white"
-                }`}
-              >
-                <Icon size={18} />
-                {label}
-              </Link>
-            );
-          })}
+        {renderNavItems("main")}
+        <p className="mb-3 mt-7 px-3 text-[11px] font-semibold uppercase tracking-widest text-slate-500">
+          Altro
+        </p>
+        {renderNavItems("more")}
       </nav>
 
       <div className="border-t border-white/10 p-4">

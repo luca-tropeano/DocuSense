@@ -22,9 +22,17 @@ from app.models import Chunk, Document, EvalCase, EvalRun, User
 from app.schemas import EvalCaseIn, EvalRunIn, EvalRunOut
 from app.services.access import get_accessible_document
 from app.services.ollama import OllamaError, generate
+from app.services.privacy import sanitize_or_raise
 from app.services.rag import NO_ANSWER, STOPWORDS, answer, retrieve
 
 logger = logging.getLogger(__name__)
+
+
+def _safe_eval_text(value: str | None) -> str | None:
+    """Ultima difesa prima di persistere domande/risposte di eval (fail closed)."""
+    if value is None:
+        return None
+    return sanitize_or_raise(value)
 
 Progress = Callable[[int, str], Awaitable[None]]
 
@@ -177,7 +185,10 @@ async def _judge(system_prompt: str, user_prompt: str, fallback: float) -> float
         json.JSONDecodeError,
         asyncio.TimeoutError,
     ) as exc:
-        logger.debug("Giudice LLM non disponibile, uso fallback lessicale: %s", exc)
+        if settings.privacy_anon:
+            logger.debug("Giudice LLM non disponibile, uso fallback lessicale")
+        else:
+            logger.debug("Giudice LLM non disponibile, uso fallback lessicale: %s", exc)
         return fallback
 
 
@@ -223,11 +234,13 @@ def build_config(payload: EvalRunIn) -> dict:
         else (settings.rag_rerank if payload.rerank is None else payload.rerank)
     )
     return {
-        "label": payload.label,
+        "label": sanitize_or_raise(payload.label),
         "mode": payload.mode,
         "rerank": rerank,
         "top_k": payload.top_k,
-        "group_name": payload.group_name,
+        "group_name": (
+            sanitize_or_raise(payload.group_name) if payload.group_name else None
+        ),
         "llm_model": settings.ollama_llm_model,
         "embed_model": settings.ollama_embed_model,
         "embedding_dim": settings.embedding_dim,
@@ -244,14 +257,21 @@ def build_config(payload: EvalRunIn) -> dict:
 async def create_case(db: AsyncSession, user: User, payload: EvalCaseIn) -> EvalCase:
     if payload.document_id is not None:
         await get_accessible_document(db, payload.document_id, user)
+    question = _safe_eval_text(payload.question.strip()) or ""
+    if not question:
+        raise ValueError("Domanda del caso di test vuota")
     case = EvalCase(
         owner_id=user.id,
         document_id=payload.document_id,
-        question=payload.question.strip(),
-        expected_answer=payload.expected_answer.strip() if payload.expected_answer else None,
+        question=question,
+        expected_answer=(
+            _safe_eval_text(payload.expected_answer.strip())
+            if payload.expected_answer
+            else None
+        ),
         expected_chunk_ids=[str(item) for item in payload.expected_chunk_ids],
         is_unanswerable=payload.is_unanswerable,
-        group_name=payload.group_name.strip() or "generale",
+        group_name=_safe_eval_text(payload.group_name.strip() or "generale") or "generale",
     )
     db.add(case)
     await db.commit()
@@ -321,6 +341,11 @@ async def generate_cases(
                 logger.info("Generazione caso fallita per il chunk %s", chunk.id)
                 continue
             question, expected = generated
+            safe_question = _safe_eval_text(question)
+            if not safe_question:
+                continue
+            question = safe_question
+            expected = _safe_eval_text(expected)
             expected_ids = [str(chunk.id)]
             unanswerable = False
 
@@ -435,9 +460,9 @@ async def run_evaluation(
 
         item: dict = {
             "case_id": str(case.id),
-            "question": case.question,
-            "expected_answer": case.expected_answer,
-            "answer": content[:4000],
+            "question": _safe_eval_text(case.question) or "",
+            "expected_answer": _safe_eval_text(case.expected_answer),
+            "answer": (_safe_eval_text(content) or "")[:4000],
             "is_unanswerable": case.is_unanswerable,
             "retrieved_chunk_ids": retrieved_ids,
             "expected_chunk_ids": sorted(expected_ids),

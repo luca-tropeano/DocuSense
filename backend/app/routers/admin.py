@@ -16,6 +16,7 @@ from app.schemas import (
     MessageAck,
 )
 from app.security import hash_password
+from app.services.accounts import account_email, account_full_name
 from app.services.audit import record_audit
 from app.services.users import user_payload
 
@@ -63,13 +64,13 @@ async def create_user(
     admin: User = Depends(get_admin_user),
     db: AsyncSession = Depends(get_db),
 ) -> AdminUserOut:
-    email = str(payload.email).lower().strip()
+    email = account_email(payload.email)
     if await db.scalar(select(User).where(User.email == email)):
         raise HTTPException(status_code=400, detail="Questa email è già registrata")
     user = User(
         email=email,
         hashed_password=hash_password(payload.password),
-        full_name=payload.full_name,
+        full_name=account_full_name(payload.full_name),
         role=payload.role,
         is_active=True,
         auth_provider="local",
@@ -111,7 +112,7 @@ async def update_user(
     if payload.is_active is not None:
         user.is_active = payload.is_active
     if payload.full_name is not None:
-        user.full_name = payload.full_name or None
+        user.full_name = account_full_name(payload.full_name) or None
 
     record_audit(
         db,

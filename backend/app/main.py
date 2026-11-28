@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.database import init_db
+from app.database import AsyncSessionLocal, init_db
 from app.observability import ObservabilityMiddleware
 from app.routers import (
     admin,
@@ -25,8 +25,10 @@ from app.routers import (
     search,
     security,
 )
+from app.services.accounts import ensure_anonymous_accounts
 from app.services.jobs import worker_loop
 from app.services.ollama import close_client, ensure_models, is_ready
+from app.services.privacy import cleanup_staging
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -36,8 +38,15 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    settings.require_https_public_urls()
     logger.info("Inizializzazione database...")
     await init_db()
+    if settings.privacy_anon:
+        async with AsyncSessionLocal() as account_db:
+            await ensure_anonymous_accounts(account_db)
+        removed = await asyncio.to_thread(cleanup_staging)
+        if removed:
+            logger.info("Rimossi %d file grezzi rimasti in staging", removed)
     # Il download dei modelli può richiedere diversi minuti: non blocchiamo l'API.
     models_task = asyncio.create_task(ensure_models())
     worker_task = asyncio.create_task(worker_loop())
@@ -97,3 +106,13 @@ async def root() -> dict[str, str]:
 @app.get("/api/health", tags=["info"])
 async def health() -> dict[str, str | bool]:
     return {"status": "ok", "ollama": await is_ready()}
+
+
+@app.get("/api/config", tags=["info"])
+async def public_config() -> dict[str, str | bool]:
+    """Flag non sensibili usati dal frontend per adattare l'interfaccia."""
+    return {
+        "privacy_mode": "anon" if settings.privacy_anon else "off",
+        "preview_enabled": settings.preview_enabled,
+        "keep_original": settings.keep_original,
+    }

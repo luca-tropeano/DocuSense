@@ -49,8 +49,10 @@ jobs:
         run: npx tsc --noEmit
       - name: ESLint
         run: npm run lint
-      - name: Build produzione
+      - name: Build produzione (same-origin)
         run: npm run build
+        env:
+          NEXT_PUBLIC_API_URL: ""
 
   docker:
     name: Docker · build riproducibile
@@ -59,8 +61,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Configurazione di esempio
         run: cp .env.example .env
-      - name: Valida Compose
+      - name: Valida Compose sviluppo
         run: docker compose config -q
+      - name: Valida Compose produzione
+        run: docker compose -f docker-compose.prod.yml config -q
       - name: Build immagini
         run: docker compose build backend frontend
 
@@ -94,7 +98,7 @@ jobs:
           context: ./frontend
           push: true
           build-args: |
-            NEXT_PUBLIC_API_URL=http://localhost:8000
+            NEXT_PUBLIC_API_URL=
           tags: |
             ghcr.io/${{ github.repository }}/frontend:latest
             ghcr.io/${{ github.repository }}/frontend:${{ github.sha }}

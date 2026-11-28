@@ -286,6 +286,12 @@ export interface SavedSearch {
   created_at: string;
 }
 
+export interface AppConfig {
+  privacy_mode: "off" | "anon";
+  preview_enabled: boolean;
+  keep_original: boolean;
+}
+
 export interface ObservabilityMetrics {
   uptime_seconds: number;
   counters: Record<string, number>;

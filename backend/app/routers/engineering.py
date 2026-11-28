@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.database import get_db
 from app.deps import get_current_user
 from app.models import ChatMessage, ChatSession, SavedSearch, User
@@ -22,6 +23,11 @@ from app.schemas import (
     SavedSearchOut,
 )
 from app.services.audit import record_audit
+from app.services.privacy import (
+    SanitizationError,
+    safe_search_filters,
+    sanitize_or_raise,
+)
 from app.services.performance import run_benchmark
 from app.services.prompt_safety import (
     detect_injection,
@@ -96,11 +102,17 @@ async def save_search(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> SavedSearch:
+    try:
+        name = sanitize_or_raise(payload.name.strip())
+        query = sanitize_or_raise(payload.query.strip())
+        filters = safe_search_filters(payload.filters or {})
+    except SanitizationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     entry = SavedSearch(
         owner_id=current_user.id,
-        name=payload.name.strip(),
-        query=payload.query.strip(),
-        filters=payload.filters,
+        name=name,
+        query=query,
+        filters=filters,
     )
     db.add(entry)
     await db.commit()
@@ -148,11 +160,20 @@ async def branch_session(
             .order_by(ChatMessage.created_at.asc())
         )
     ).all()
+    try:
+        title = sanitize_or_raise((payload.title or f"{source.title} — fork").strip())[:200]
+        tags = (
+            [sanitize_or_raise(tag) for tag in source.tags or []]
+            if settings.privacy_anon
+            else source.tags
+        )
+    except SanitizationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     fork = ChatSession(
         user_id=current_user.id,
-        title=(payload.title or f"{source.title} — fork").strip()[:200],
+        title=title,
         document_id=source.document_id,
-        tags=source.tags,
+        tags=tags,
         parent_session_id=source.id,
         branch_message_id=message.id,
     )

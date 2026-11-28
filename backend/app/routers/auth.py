@@ -15,6 +15,7 @@ from app.schemas import (
     UserOut,
 )
 from app.security import create_access_token, hash_password, verify_password
+from app.services.accounts import account_email, account_full_name
 from app.services.audit import record_audit
 from app.services.users import (
     identity_payloads,
@@ -29,7 +30,7 @@ router = APIRouter(prefix="/auth", tags=["autenticazione"])
 async def register(
     payload: RegisterIn, request: Request, db: AsyncSession = Depends(get_db)
 ) -> UserOut:
-    email = str(payload.email).lower().strip()
+    email = account_email(payload.email)
     existing = await db.scalar(select(User).where(User.email == email))
     if existing:
         detail = (
@@ -43,7 +44,7 @@ async def register(
     user = User(
         email=email,
         hashed_password=hash_password(payload.password),
-        full_name=payload.full_name,
+        full_name=account_full_name(payload.full_name),
         role="admin" if total == 0 else "user",
         is_active=True,
         auth_provider="local",
@@ -68,7 +69,7 @@ async def register(
 async def login(
     payload: LoginIn, request: Request, db: AsyncSession = Depends(get_db)
 ) -> TokenOut:
-    email = str(payload.email).lower().strip()
+    email = account_email(payload.email)
     user = await db.scalar(select(User).where(User.email == email))
     if (
         user is None

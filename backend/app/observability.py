@@ -12,8 +12,14 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 
+from app.config import settings
 from app.database import AsyncSessionLocal
 from app.models import ErrorEvent
+from app.services.privacy import (
+    SanitizationError,
+    safe_log_value,
+    sanitize_or_raise,
+)
 
 logger = logging.getLogger("docusense.observability")
 
@@ -35,26 +41,40 @@ def metrics_snapshot() -> dict:
 
 async def _record_error(request: Request, request_id: str, exc: Exception) -> None:
     """Persiste solo metadati tecnici: mai body, token o testo dei documenti."""
+    message = str(exc)[:500] or "Errore senza messaggio"
+    if settings.privacy_anon:
+        try:
+            message = sanitize_or_raise(message)
+        except SanitizationError:
+            message = "Errore interno (dettagli non disponibili in modalità anonima)"
     try:
         async with AsyncSessionLocal() as db:
             db.add(
                 ErrorEvent(
                     request_id=request_id,
                     method=request.method,
-                    path=request.url.path[:512],
+                    path=safe_log_value(request.url.path)[:512],
                     status_code=500,
                     error_type=type(exc).__name__[:120],
-                    message=str(exc)[:500] or "Errore senza messaggio",
+                    message=message,
                 )
             )
             await db.commit()
     except Exception:  # noqa: BLE001 - l'osservabilità non deve rompere la risposta
-        logger.exception("Impossibile registrare l'evento di errore")
+        if settings.privacy_anon:
+            logger.error("Impossibile registrare l'evento di errore")
+        else:
+            logger.exception("Impossibile registrare l'evento di errore")
 
 
 class ObservabilityMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next) -> Response:
-        request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex
+        # In anon il correlation ID non può provenire dal client: finirebbe nei log.
+        request_id = (
+            uuid.uuid4().hex
+            if settings.privacy_anon
+            else (request.headers.get("X-Request-ID") or uuid.uuid4().hex)
+        )
         token = request_id_var.set(request_id)
         started = time.perf_counter()
         status = 500
@@ -78,7 +98,7 @@ class ObservabilityMiddleware(BaseHTTPMiddleware):
                         "event": "http_request",
                         "request_id": request_id,
                         "method": request.method,
-                        "path": request.url.path,
+                        "path": safe_log_value(request.url.path),
                         "status": status,
                         "duration_ms": duration_ms,
                         "timestamp": datetime.now(timezone.utc).isoformat(),

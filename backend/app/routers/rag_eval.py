@@ -22,6 +22,7 @@ from app.schemas import (
 from app.services.access import get_accessible_document
 from app.services.audit import record_audit
 from app.services.jobs import enqueue_job
+from app.services.privacy import SanitizationError, sanitize_or_raise
 from app.services.rag_eval import (
     METRIC_LABELS,
     build_config,
@@ -71,7 +72,10 @@ async def add_case(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> EvalCase:
-    return await create_case(db, current_user, payload)
+    try:
+        return await create_case(db, current_user, payload)
+    except SanitizationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
 
 
 @router.delete("/cases/{case_id}", response_model=MessageAck)
@@ -94,6 +98,10 @@ async def generate_dataset(
     db: AsyncSession = Depends(get_db),
 ):
     document = await get_accessible_document(db, payload.document_id, current_user)
+    try:
+        group_name = sanitize_or_raise(payload.group_name.strip())
+    except SanitizationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     job = await enqueue_job(
         db,
         "eval_generate",
@@ -101,7 +109,7 @@ async def generate_dataset(
         payload={
             "document_id": str(document.id),
             "count": payload.count,
-            "group_name": payload.group_name,
+            "group_name": group_name,
         },
     )
     record_audit(
@@ -110,7 +118,7 @@ async def generate_dataset(
         "eval.dataset_generate",
         target_type="document",
         target_id=document.id,
-        detail={"count": payload.count, "group": payload.group_name},
+        detail={"count": payload.count, "group": group_name},
         request=request,
     )
     await db.commit()
@@ -125,10 +133,14 @@ async def start_run(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    config = build_config(payload)
+    try:
+        label = sanitize_or_raise(payload.label.strip())
+        config = build_config(payload)
+    except SanitizationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     run = EvalRun(
         owner_id=current_user.id,
-        label=payload.label.strip(),
+        label=label,
         status="queued",
         config=config,
     )

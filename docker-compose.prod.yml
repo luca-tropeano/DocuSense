@@ -1,0 +1,68 @@
+# Deploy HTTPS con un solo origin: Caddy espone 80/443 e instrada /api al backend.
+# Il database è remoto (Neon): nessun servizio db in questo Compose.
+# Ollama resta su un host separato; il profilo "local-ollama" è solo per test.
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: docusense-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    env_file: .env
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - backend
+      - frontend
+
+  backend:
+    build: ./backend
+    container_name: docusense-backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Imposta DATABASE_URL con l'URL Neon}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      OAUTH_REDIRECT_BASE_URL: ${OAUTH_REDIRECT_BASE_URL:-https://${SITE_ADDRESS:-localhost}}
+      FRONTEND_URL: ${FRONTEND_URL:-https://${SITE_ADDRESS:-localhost}}
+    volumes:
+      - uploads_data:/app/uploads
+    expose:
+      - "8000"
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # Vuoto = chiamate API relative allo stesso origin di Caddy.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-}
+    container_name: docusense-frontend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-}
+    expose:
+      - "3000"
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: docusense-ollama
+    restart: unless-stopped
+    profiles: ["local-ollama"]
+    volumes:
+      - ollama_data:/root/.ollama
+    expose:
+      - "11434"
+
+volumes:
+  caddy_data:
+  caddy_config:
+  uploads_data:
+  ollama_data:

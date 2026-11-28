@@ -4,8 +4,10 @@ import json
 import logging
 import re
 
+from app.config import settings
 from app.services.ingestion import ChunkDraft
 from app.services.ollama import OllamaError, generate
+from app.services.privacy import sanitize_or_raise
 
 logger = logging.getLogger(__name__)
 
@@ -72,10 +74,13 @@ async def summarize_and_tag(
     sample = "\n\n".join(draft.content for draft in drafts[:12])[:6000]
     clean_focus = " ".join((focus or "").split())[:500] or "nessuno"
     try:
+        # Anche il riassunto passa dal confine Ollama: in anon nessun nome file
+        # o testo identificabile può raggiungere il modello.
+        safe_filename = sanitize_or_raise(filename)[:255]
         prompt = (
-            SUMMARY_PROMPT.replace("{filename}", filename[:255])
-            .replace("{focus}", clean_focus)
-            .replace("{text}", sample)
+            SUMMARY_PROMPT.replace("{filename}", safe_filename)
+            .replace("{focus}", sanitize_or_raise(clean_focus))
+            .replace("{text}", sanitize_or_raise(sample))
         )
         raw = await generate(
             "Sei DocuSense, un assistente che restituisce SOLO JSON valido.",
@@ -83,7 +88,13 @@ async def summarize_and_tag(
         )
         summary, tags = _parse_payload(raw)
         if summary:
-            return summary, tags or _fallback_tags(filename)
+            return (
+                sanitize_or_raise(summary),
+                [sanitize_or_raise(tag) for tag in tags] if tags else [],
+            )
     except (OllamaError, ValueError, json.JSONDecodeError) as exc:
-        logger.warning("Riassunto automatico non disponibile per %s: %s", filename, exc)
-    return None, _fallback_tags(filename)
+        if settings.privacy_anon:
+            logger.warning("Riassunto automatico non disponibile per il documento")
+        else:
+            logger.warning("Riassunto automatico non disponibile per il documento: %s", exc)
+    return None, []

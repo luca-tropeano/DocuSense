@@ -40,8 +40,15 @@ from app.services.access import (
     get_accessible_project,
     require_document_write,
 )
+from app.services.accounts import account_email
 from app.services.audit import record_audit
 from app.services.ingestion import SUPPORTED_EXTENSIONS
+from app.services.privacy import (
+    SanitizationError,
+    sanitize_filename,
+    sanitize_or_raise,
+    staging_path,
+)
 from app.services.jobs import enqueue_job
 from app.services.preview import render_page, render_to_pdf
 
@@ -113,8 +120,19 @@ async def upload_document(
     if project_id is not None:
         await get_accessible_project(db, project_id, current_user)
 
+    # In anon il nome file e il focus sono sanificati PRIMA di qualsiasi
+    # scrittura su DB, audit o job. Se non è possibile, si blocca tutto.
+    try:
+        display_name = (
+            sanitize_filename(original_name) if settings.privacy_anon else original_name
+        )
+        clean_focus = " ".join((focus or "").split())[:500] or None
+        clean_focus = sanitize_or_raise(clean_focus) if clean_focus else None
+    except SanitizationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
     scope = select(Document).where(
-        Document.filename == original_name, Document.is_current.is_(True)
+        Document.filename == display_name, Document.is_current.is_(True)
     )
     if project_id is not None:
         scope = scope.where(Document.project_id == project_id)
@@ -128,14 +146,14 @@ async def upload_document(
         owner_id=current_user.id,
         project_id=project_id,
         parent_document_id=previous.id if previous else None,
-        filename=original_name,
+        filename=display_name,
         file_type=extension,
         size_bytes=len(content),
         status="pending",
         stored_path="",
         version=(previous.version + 1) if previous else 1,
         is_current=True,
-        summary_focus=" ".join((focus or "").split())[:500] or None,
+        summary_focus=clean_focus,
     )
     if previous is not None:
         previous.is_current = False
@@ -143,9 +161,14 @@ async def upload_document(
     db.add(document)
     await db.flush()
 
-    directory = Path(settings.upload_dir)
-    directory.mkdir(parents=True, exist_ok=True)
-    destination = directory / f"{document.id}.{extension}"
+    # In anon il grezzo resta solo in una cartella di staging e il job lo
+    # elimina sempre; la copia persistente conterrà soltanto testo sanificato.
+    destination = (
+        staging_path(document.id, extension)
+        if settings.privacy_anon
+        else Path(settings.upload_dir) / f"{document.id}.{extension}"
+    )
+    destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_bytes(content)
     document.stored_path = str(destination)
 
@@ -156,7 +179,7 @@ async def upload_document(
         target_type="document",
         target_id=document.id,
         detail={
-            "filename": original_name,
+            "filename": display_name,
             "version": document.version,
             "focus": document.summary_focus,
         },
@@ -167,7 +190,7 @@ async def upload_document(
         "process",
         document_id=document.id,
         user_id=current_user.id,
-        payload={"focus": document.summary_focus, "skip_security": False},
+        payload={"focus": clean_focus, "skip_security": False},
     )
     await db.commit()
     await db.refresh(document)
@@ -346,6 +369,8 @@ async def get_document_file(
     db: AsyncSession = Depends(get_db),
 ) -> FileResponse:
     """Restituisce il file originale per l'anteprima delle citazioni."""
+    if not settings.preview_enabled:
+        raise HTTPException(status_code=403, detail="Anteprima disabilitata")
     document = await get_accessible_document(db, document_id, current_user)
     record_audit(
         db,
@@ -374,6 +399,8 @@ async def document_render(
     db: AsyncSession = Depends(get_db),
 ) -> FileResponse:
     """Restituisce il documento da mostrare: PDF/TXT originali, DOCX/XLSX in PDF."""
+    if not settings.preview_enabled:
+        raise HTTPException(status_code=403, detail="Anteprima disabilitata")
     document = await get_accessible_document(db, document_id, current_user)
     source = Path(document.stored_path)
     if not source.is_file():
@@ -423,6 +450,8 @@ async def document_page(
     db: AsyncSession = Depends(get_db),
 ) -> Response:
     """Pagina del documento come immagine PNG per l'anteprima visiva."""
+    if not settings.preview_enabled:
+        raise HTTPException(status_code=403, detail="Anteprima disabilitata")
     document = await get_accessible_document(db, document_id, current_user)
     if document.file_type == "txt":
         raise HTTPException(status_code=404, detail="Il testo non ha pagine renderizzate")
@@ -519,7 +548,7 @@ async def regenerate_summary(
     await require_document_write(db, document, current_user)
     if document.status != "ready":
         raise HTTPException(status_code=409, detail="Il documento non è ancora pronto")
-    focus = " ".join(payload.focus.split())[:500]
+    focus = sanitize_or_raise(" ".join(payload.focus.split())[:500])
     await enqueue_job(
         db,
         "summary",
@@ -551,7 +580,11 @@ async def rename_document(
     document = await get_accessible_document(db, document_id, current_user)
     await require_document_write(db, document, current_user)
     previous_name = document.filename
-    document.filename = payload.filename.strip()
+    document.filename = (
+        sanitize_filename(payload.filename.strip())
+        if settings.privacy_anon
+        else sanitize_or_raise(payload.filename.strip())
+    )
     record_audit(
         db,
         current_user,
@@ -641,7 +674,7 @@ async def grant_acl(
     if not await can_manage_document(db, document, current_user):
         raise HTTPException(status_code=403, detail="Permesso negato su questo documento")
 
-    email = str(payload.email).lower().strip()
+    email = account_email(payload.email)
     target = await db.scalar(select(User).where(User.email == email))
     if target is None:
         raise HTTPException(status_code=404, detail="Utente non trovato")

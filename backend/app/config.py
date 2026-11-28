@@ -1,4 +1,5 @@
 from functools import lru_cache
+from urllib.parse import urlparse
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -27,6 +28,12 @@ class Settings(BaseSettings):
     top_k: int = 6
     max_upload_mb: int = 50
     upload_dir: str = "/app/uploads"
+
+    # Privacy by design. In "anon" nessun dato identificabile viene scritto su
+    # DB/log o inviato a Ollama: se la sanificazione non riesce, si blocca.
+    privacy_mode: str = "off"  # "off" | "anon"
+    privacy_keep_original: bool = False
+    privacy_preview: str = "full"  # "full" | "disabled"
 
     # Qualità RAG: il reranking LLM opt-in tramite RAG_RERANK=false.
     rag_rerank: bool = True
@@ -73,6 +80,37 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def privacy_anon(self) -> bool:
+        return self.privacy_mode.strip().lower() == "anon"
+
+    @property
+    def preview_enabled(self) -> bool:
+        # In modalità anonima l'originale non può essere mostrato in nessun caso:
+        # una redaction incompleta darebbe una falsa sensazione di sicurezza.
+        if self.privacy_anon:
+            return False
+        return self.privacy_preview.strip().lower() != "disabled"
+
+    @property
+    def keep_original(self) -> bool:
+        return self.privacy_keep_original and not self.privacy_anon
+
+    def require_https_public_urls(self) -> None:
+        """Blocca URL pubblici HTTP fuori dallo sviluppo locale (SSO e redirect)."""
+        if not self.oauth_enabled:
+            return
+        for name, value in (
+            ("OAUTH_REDIRECT_BASE_URL", self.oauth_redirect_base_url),
+            ("FRONTEND_URL", self.frontend_url),
+        ):
+            parsed = urlparse(value)
+            if parsed.scheme == "http" and parsed.hostname not in {
+                "localhost",
+                "127.0.0.1",
+            }:
+                raise ValueError(f"{name} deve usare HTTPS in produzione")
 
     @property
     def oauth_enabled(self) -> bool:

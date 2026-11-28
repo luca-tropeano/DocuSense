@@ -1,6 +1,7 @@
 import type {
   AclEntry,
   AdminStats,
+  AppConfig,
   AuditEvent,
   ChatMessage,
   ChatScope,
@@ -38,7 +39,11 @@ import type {
   UserIdentity,
 } from "@/lib/types";
 
-export const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+// Nel deploy con Caddy la variabile è impostata a stringa vuota: le chiamate
+// restano relative allo stesso origin. Con `||` cadremmo su localhost in produzione.
+const configuredApiUrl = process.env.NEXT_PUBLIC_API_URL;
+export const API_URL =
+  configuredApiUrl === undefined ? "http://localhost:8000" : configuredApiUrl;
 export const TOKEN_KEY = "documentsense_token";
 export const USER_KEY = "documentsense_user";
 
@@ -232,6 +237,9 @@ export interface MessageResponse {
 }
 
 export const api = {
+  config: {
+    get: () => apiRequest<AppConfig>("/api/config"),
+  },
   auth: {
     register: (email: string, password: string, full_name?: string) =>
       apiRequest<User>("/api/auth/register", {

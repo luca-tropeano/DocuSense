@@ -6,6 +6,7 @@ from collections.abc import AsyncGenerator
 import httpx
 
 from app.config import settings
+from app.services.privacy import sanitize_or_raise
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +64,9 @@ async def embed(
     """Genera embeddings. Usa /api/embed (batch) con fallback a /api/embeddings."""
     if not texts:
         return []
+    # Confine finale verso il modello: in anon nessun testo identificabile
+    # può attraversare questo confine, indipendentemente dal chiamante.
+    texts = [sanitize_or_raise(text) for text in texts]
     prefix = _task_prefix(kind)
     texts = [f"{prefix}{text}" for text in texts]
     client = get_client()
@@ -76,7 +80,10 @@ async def embed(
         if response.status_code == 200:
             vectors = response.json().get("embeddings")
     except httpx.HTTPError as exc:
-        logger.warning("Batch embeddings non disponibili: %s", exc)
+        if settings.privacy_anon:
+            logger.warning("Batch embeddings non disponibili")
+        else:
+            logger.warning("Batch embeddings non disponibili: %s", exc)
 
     if not vectors:
         vectors = []
@@ -116,13 +123,14 @@ _QUERY_CACHE_MAX = 256
 
 async def embed_query(text: str) -> list[float]:
     """Embedding della query con cache LRU e scarico del modello dopo l'uso."""
-    key = text.strip().lower()
+    safe_text = sanitize_or_raise(text)
+    key = safe_text.strip().lower()
     cached = _query_embedding_cache.get(key)
     if cached is not None:
         return list(cached)
     vector = (
         await embed(
-            [text], kind="query", keep_alive=settings.ollama_embed_keep_alive
+            [safe_text], kind="query", keep_alive=settings.ollama_embed_keep_alive
         )
     )[0]
     if len(_query_embedding_cache) >= _QUERY_CACHE_MAX:
@@ -146,6 +154,7 @@ async def generate(
     keep_alive: str | None = None,
 ) -> str:
     """Genera una risposta con il modello LLM configurato."""
+    user_prompt = sanitize_or_raise(user_prompt)
     payload: dict = {
         "model": settings.ollama_llm_model,
         "stream": False,
@@ -178,6 +187,7 @@ async def generate_stream(
     keep_alive: str | None = None,
 ) -> AsyncGenerator[str, None]:
     """Genera una risposta in streaming, restituendo i frammenti di testo."""
+    user_prompt = sanitize_or_raise(user_prompt)
     payload: dict = {
         "model": settings.ollama_llm_model,
         "stream": True,
@@ -217,7 +227,10 @@ async def ensure_models() -> None:
     try:
         tags = (await get_client().get("/api/tags")).json()
     except (httpx.HTTPError, ValueError) as exc:
-        logger.warning("Impossibile leggere i modelli Ollama: %s", exc)
+        if settings.privacy_anon:
+            logger.warning("Impossibile leggere i modelli Ollama")
+        else:
+            logger.warning("Impossibile leggere i modelli Ollama: %s", exc)
         return
 
     available = {
@@ -236,7 +249,10 @@ async def ensure_models() -> None:
             )
             logger.info("Modello Ollama pronto: %s", model)
         except httpx.HTTPError as exc:
-            logger.error("Download del modello %s fallito: %s", model, exc)
+            if settings.privacy_anon:
+                logger.error("Download del modello %s fallito", model)
+            else:
+                logger.error("Download del modello %s fallito: %s", model, exc)
 
     # Precarica il LLM con keep_alive lungo: il primo messaggio della chat non
     # paga il caricamento del modello, che resta pronto per le richieste successive.
@@ -249,4 +265,7 @@ async def ensure_models() -> None:
         )
         logger.info("LLM Ollama precaricato per la chat")
     except OllamaError as exc:
-        logger.warning("Precaricamento LLM non riuscito: %s", exc)
+        if settings.privacy_anon:
+            logger.warning("Precaricamento LLM non riuscito")
+        else:
+            logger.warning("Precaricamento LLM non riuscito: %s", exc)

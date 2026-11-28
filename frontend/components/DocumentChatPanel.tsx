@@ -6,7 +6,12 @@ import Alert from "@/components/Alert";
 import Spinner from "@/components/Spinner";
 import { api, streamChatMessage } from "@/lib/api";
 import { formatDate, locationLabel, scorePercent } from "@/lib/format";
-import type { ChatMessage, ChatSession, DocumentPreview } from "@/lib/types";
+import type {
+  AppConfig,
+  ChatMessage,
+  ChatSession,
+  DocumentPreview,
+} from "@/lib/types";
 
 interface Props {
   documentId: string;
@@ -29,6 +34,8 @@ export default function DocumentChatPanel({
   const [renderUrl, setRenderUrl] = useState<string | null>(null);
   const [renderFormat, setRenderFormat] = useState<"pdf" | "text">("pdf");
   const [renderText, setRenderText] = useState("");
+  const [appConfig, setAppConfig] = useState<AppConfig | null>(null);
+  const [previewUnavailable, setPreviewUnavailable] = useState(false);
   const [sending, setSending] = useState(false);
   const [input, setInput] = useState("");
   const [error, setError] = useState("");
@@ -42,23 +49,40 @@ export default function DocumentChatPanel({
     setError("");
     setRenderUrl(null);
     setRenderText("");
+    setPreviewUnavailable(false);
     (async () => {
       try {
-        const [data, sessions] = await Promise.all([
+        const [data, sessions, config] = await Promise.all([
           api.documents.preview(documentId),
           api.chat.listSessions(),
+          api.config.get(),
         ]);
         if (!active) return;
         setPreview(data);
-        if (data.file_type === "txt") {
+        setAppConfig(config);
+        if (!config.preview_enabled) {
+          // In anon il backend non espone originali: vengono mostrati solo i
+          // chunk già sanificati restituiti dall'endpoint di preview.
           setRenderFormat("text");
-          const rendered = await api.documents.render(documentId);
-          if (active) setRenderText(await rendered.blob.text());
+          setRenderText(
+            data.chunks.map((chunk) => chunk.content).join("\n\n") ||
+              "Testo anonimizzato non disponibile.",
+          );
         } else {
-          // URL diretta: il visualizzatore PDF nativo del browser gestisce
-          // pagine, zoom e selezione testo molto meglio di un blob URL.
-          setRenderFormat("pdf");
-          setRenderUrl(api.documents.renderUrl(documentId));
+          try {
+            if (data.file_type === "txt") {
+              setRenderFormat("text");
+              const rendered = await api.documents.render(documentId);
+              if (active) setRenderText(await rendered.blob.text());
+            } else {
+              // URL diretta: il visualizzatore PDF nativo del browser gestisce
+              // pagine, zoom e selezione testo molto meglio di un blob URL.
+              setRenderFormat("pdf");
+              setRenderUrl(api.documents.renderUrl(documentId));
+            }
+          } catch {
+            if (active) setPreviewUnavailable(true);
+          }
         }
         if (!active) return;
         const existing = sessions.find((item) => item.document_id === documentId);
@@ -185,12 +209,18 @@ export default function DocumentChatPanel({
             {preview?.filename ?? "Anteprima"}
           </p>
           <p className="text-[11px] text-slate-400">
-            {renderFormat === "pdf" ? "Documento renderizzato" : "Testo originale"}
+            {appConfig && !appConfig.preview_enabled
+              ? "Testo anonimizzato"
+              : previewUnavailable
+                ? "Anteprima non disponibile"
+                : renderFormat === "pdf"
+                  ? "Documento renderizzato"
+                  : "Testo originale"}
             {preview?.page_count ? ` · ${preview.page_count} pagine` : ""}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {renderFormat === "pdf" && renderUrl && (
+          {!previewUnavailable && renderFormat === "pdf" && renderUrl && (
             <button
               type="button"
               onClick={openInNewTab}
@@ -201,15 +231,17 @@ export default function DocumentChatPanel({
               <ExternalLink size={17} />
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => void downloadOriginal()}
-            title="Scarica il file originale"
-            aria-label="Scarica il file originale"
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-brand-700"
-          >
-            <Download size={17} />
-          </button>
+          {appConfig?.preview_enabled !== false && !previewUnavailable && (
+            <button
+              type="button"
+              onClick={() => void downloadOriginal()}
+              title="Scarica il file originale"
+              aria-label="Scarica il file originale"
+              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-brand-700"
+            >
+              <Download size={17} />
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -238,7 +270,7 @@ export default function DocumentChatPanel({
         </div>
       )}
 
-      {!loading && !rendering && renderFormat === "pdf" && (
+      {!loading && !rendering && !previewUnavailable && renderFormat === "pdf" && (
         <div className="min-h-0 flex-1 overflow-auto bg-slate-200/70 p-3 sm:p-5">
           <div className="mx-auto flex max-w-4xl flex-col items-center gap-5">
             {Array.from(
@@ -268,10 +300,23 @@ export default function DocumentChatPanel({
         </div>
       )}
 
-      {!loading && !rendering && renderFormat === "text" && (
-        <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap bg-white p-4 text-xs leading-relaxed text-slate-700">
-          {renderText}
-        </pre>
+      {!loading && !rendering && previewUnavailable && (
+        <div className="flex-1 bg-slate-50 p-4 text-xs text-slate-500">
+          Anteprima visiva non disponibile. Puoi comunque usare la chat e la ricerca.
+        </div>
+      )}
+
+      {!loading && !rendering && renderFormat === "text" && !previewUnavailable && (
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          {appConfig && !appConfig.preview_enabled && (
+            <p className="border-b border-brand-100 bg-brand-50/60 px-4 py-2 text-[11px] text-brand-800">
+              Modalità anonima: vedi solo il testo sanificato indicizzato.
+            </p>
+          )}
+          <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap bg-white p-4 text-xs leading-relaxed text-slate-700">
+            {renderText}
+          </pre>
+        </div>
       )}
     </div>
   );

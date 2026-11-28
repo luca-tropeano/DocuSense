@@ -16,6 +16,8 @@ from app.database import get_db
 from app.models import User, UserIdentity
 from app.schemas import OAuthProviderOut
 from app.security import create_access_token
+from app.services.accounts import account_email, account_full_name, account_subject
+from app.services.privacy import safe_log_value
 from app.services.oauth import (
     OAuthError,
     authorization_url,
@@ -91,22 +93,24 @@ async def start(provider_id: str) -> RedirectResponse:
 
 async def _resolve_user(db: AsyncSession, identity) -> User:
     """Collega un'identità SSO a un utente esistente o ne crea uno nuovo."""
+    subject = account_subject(identity.subject)
+    email = account_email(identity.email)
     linked = await db.scalar(
         select(UserIdentity).where(
             UserIdentity.provider == identity.provider,
-            UserIdentity.subject == identity.subject,
+            UserIdentity.subject == subject,
         )
     )
     if linked is not None:
         user = await db.get(User, linked.user_id)
         if user is None or not user.is_active:
             raise OAuthError("Account non attivo")
-        linked.email = identity.email
+        linked.email = email
         user.auth_provider = identity.provider
         await db.commit()
         return user
 
-    user = await db.scalar(select(User).where(User.email == identity.email))
+    user = await db.scalar(select(User).where(User.email == email))
     if user is not None and not user.is_active:
         raise OAuthError("Account disattivato: contatta un amministratore")
 
@@ -115,9 +119,9 @@ async def _resolve_user(db: AsyncSession, identity) -> User:
         total = await db.scalar(select(func.count()).select_from(User)) or 0
         is_first = total == 0
         user = User(
-            email=identity.email,
+            email=email,
             hashed_password=None,
-            full_name=identity.full_name,
+            full_name=account_full_name(identity.full_name),
             role="admin" if is_first else "user",
             is_active=True,
             auth_provider=identity.provider,
@@ -129,8 +133,8 @@ async def _resolve_user(db: AsyncSession, identity) -> User:
         UserIdentity(
             user_id=user.id,
             provider=identity.provider,
-            subject=identity.subject,
-            email=identity.email,
+            subject=subject,
+            email=email,
         )
     )
     user.auth_provider = identity.provider
@@ -142,7 +146,7 @@ async def _resolve_user(db: AsyncSession, identity) -> User:
         linked = await db.scalar(
             select(UserIdentity).where(
                 UserIdentity.provider == identity.provider,
-                UserIdentity.subject == identity.subject,
+                UserIdentity.subject == subject,
             )
         )
         if linked is None:
@@ -179,13 +183,26 @@ async def callback(
         user = await _resolve_user(db, identity)
     except OAuthError as exc:
         await db.rollback()
-        logger.warning("OAuth callback fallito (%s): %s", provider_id, exc)
-        response = _callback_redirect(error=str(exc))
+        if settings.privacy_anon:
+            logger.warning(
+                "OAuth callback fallito (%s)", safe_log_value(provider_id)
+            )
+            error_message = "Accesso SSO non riuscito"
+        else:
+            logger.warning("OAuth callback fallito (%s): %s", provider_id, exc)
+            error_message = str(exc)
+        response = _callback_redirect(error=error_message)
         response.delete_cookie(STATE_COOKIE, path=COOKIE_PATH)
         return response
     except Exception:
         await db.rollback()
-        logger.exception("Errore imprevisto nel callback OAuth (%s)", provider_id)
+        if settings.privacy_anon:
+            logger.error(
+                "Errore imprevisto nel callback OAuth (%s)",
+                safe_log_value(provider_id),
+            )
+        else:
+            logger.exception("Errore imprevisto nel callback OAuth (%s)", provider_id)
         response = _callback_redirect(error="Accesso SSO non riuscito")
         response.delete_cookie(STATE_COOKIE, path=COOKIE_PATH)
         return response

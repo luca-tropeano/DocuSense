@@ -5,7 +5,9 @@ import uuid
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.models import RagEvaluation, User
+from app.services.privacy import safe_audit_details, sanitize_or_raise
 from app.schemas import Citation, EvalMetricsOut
 
 
@@ -22,6 +24,11 @@ def record_evaluation(
     extra: dict | None = None,
 ) -> RagEvaluation:
     """Aggiunge una valutazione alla sessione corrente (commit a carico del chiamante)."""
+    if settings.privacy_anon:
+        # Fail closed: se la sanificazione non riesce non viene salvato nulla.
+        question = sanitize_or_raise(question)
+        answer = sanitize_or_raise(answer)
+        extra = safe_audit_details(extra or {})
     entry = RagEvaluation(
         user_id=user.id,
         question=question[:2000],

@@ -151,7 +151,10 @@ Le variabili principali sono in `.env`:
 | `JOB_MAX_ATTEMPTS` / `JOB_POLL_SECONDS` | `3` / `1.0` | Tentativi automatici e intervallo del worker job |
 | `MAX_UPLOAD_MB` | `50` | Limite file |
 | `CORS_ORIGINS` | `http://localhost:3000` | Origini consentite |
-| `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | URL API iniettato nel build del frontend |
+| `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | URL API iniettato nel build del frontend (vuoto in produzione con Caddy) |
+| `PRIVACY_MODE` | `off` | `anon` attiva la sanificazione fail-closed prima di DB, log e Ollama |
+| `PRIVACY_KEEP_ORIGINAL` | `false` | In anon è sempre ignorato: il grezzo resta solo in staging e viene eliminato |
+| `PRIVACY_PREVIEW` | `full` | `disabled` blocca file/render/pagine originali; in anon è sempre disabilitato |
 | `OAUTH_REDIRECT_BASE_URL` | `http://localhost:8000` | URL pubblico del backend per i callback SSO |
 | `FRONTEND_URL` | `http://localhost:3000` | Destinazione finale dopo il login SSO |
 | `OAUTH_REQUIRE_VERIFIED_EMAIL` | `true` | Richiedi email verificata dal provider |
@@ -163,6 +166,54 @@ Le variabili principali sono in `.env`:
 | `OIDC_SCOPES` / `OIDC_NAME` | `openid email profile` / `SSO OIDC` | Scope ed etichetta del provider |
 
 > Se cambi modello di embedding, aggiorna `EMBEDDING_DIM` e ricrea il volume `postgres_data`, perché la colonna `vector(N)` è creata con una dimensione fissa.
+
+## Modalità anonima
+
+Con `PRIVACY_MODE=anon` DocuSense **non scrive dati identificabili nel database, nei log né li invia a Ollama**. Il comportamento RAG resta invariato: cambia solo il percorso dei dati.
+
+- **Database nuovo obbligatorio**: all'avvio il backend blocca se trova utenti o identità SSO con email reale. Non attivare `anon` su un database esistente.
+- **NER italiano obbligatorio**: `spacy` e `it_core_news_sm` sono nei requirements. Se il modello non è disponibile, upload, chat, eval e riassunti vengono bloccati con un messaggio chiaro invece di salvare testo non verificato.
+- **Sanificazione prima di ogni scrittura**: nome file, focus, chunk, riassunti, tag, domande, risposte, citazioni, feedback, audit, job, errori e casi di eval sono sanificati; ogni risultato viene riverificato prima di essere accettato.
+- **Originali**: il file grezzo resta solo in `/app/uploads/staging` per il tempo del job e viene eliminato al termine o in caso di errore; all'avvio vengono rimossi i residui. La copia persistente contiene solo testo sanificato. Anteprime di file/render/pagine sono disabilitate lato API.
+- **Account opachi**: email, subject SSO e nominativo sono trasformati in identificativi `anon-…` con HMAC basato su `JWT_SECRET`, che in anon non può essere quello predefinito. Ruotando `JWT_SECRET` gli account anonimi vanno ricreati: l'email mostrata all'utente è quella opaca da usare per il login.
+- **Audit e osservabilità**: IP e `X-Request-ID` forniti dal client non vengono memorizzati; i dettagli liberi sono sanificati anche nei valori annidati.
+- **Streaming**: in anon il testo del modello viene sanificato come un blocco unico prima di essere inviato al client e salvato, evitando fughe dovute a identificativi spezzati tra frammenti SSE.
+
+Verifica automatica:
+
+```bash
+cd backend && python -m unittest discover -s tests -v
+```
+
+Il test `test_privacy.py` verifica la rimozione dei pattern noti, la sanificazione condivisa usata da audit/job/chat/eval, i nomi file opachi, la pulizia dello staging e il fail-closed senza NER.
+
+## Deploy HTTPS con database remoto (Neon)
+
+`docker-compose.prod.yml` avvia solo Caddy, backend e frontend: il database non è più un container locale e Ollama resta su un host separato (il profilo `local-ollama` serve solo per test).
+
+1. Crea su Neon un progetto **PostgreSQL 16** con l'estensione `pgvector`.
+2. Verifica che l'utente usato da DocuSense possa eseguire `CREATE EXTENSION IF NOT EXISTS vector` e creare un indice HNSW: `init_db()` lo fa all'avvio. Se il piano non lo consente, crea l'estensione e l'indice con un ruolo amministrativo prima di avviare il backend.
+3. Copia l'URL di connessione in `DATABASE_URL`, aggiungendo `?sslmode=require`. Non esporre la porta 5432: usa IP allowlist/accesso privato del provider.
+4. Imposta `SITE_ADDRESS` (es. `app.tuodominio.it`) e `ADMIN_EMAIL`. Caddy emette il certificato e manda `/api/*`, `/docs` e `/openapi.json` al backend, tutto il resto al frontend.
+5. Lascia `NEXT_PUBLIC_API_URL` **vuoto**: il frontend chiama lo stesso origin, quindi non servono CORS tra domini diversi.
+6. Aggiorna i redirect OAuth presso i provider a `https://<SITE_ADDRESS>/api/auth/oauth/<provider>/callback` e imposta `OAUTH_REDIRECT_BASE_URL` e `FRONTEND_URL` con lo stesso URL pubblico: con SSO attivo il backend si rifiuta di partire se usa HTTP su un host pubblico.
+7. Avvia con `docker compose -f docker-compose.prod.yml --env-file .env up -d --build`.
+
+Verifica manuale consigliata su un database Neon di test (converti l'URL `postgresql+asyncpg://` in `postgresql://` per `psql`):
+
+```bash
+psql "$NEON_PSQL_URL?sslmode=require" -c "SHOW ssl;"
+psql "$NEON_PSQL_URL?sslmode=require" -c "SELECT extname, extversion FROM pg_extension WHERE extname = 'vector';"
+psql "$NEON_PSQL_URL?sslmode=require" -c "SELECT indexname FROM pg_indexes WHERE indexname IN ('ix_chunks_embedding_hnsw', 'ix_chunks_content_fts');"
+psql "$NEON_PSQL_URL?sslmode=require" -c "SELECT has_schema_privilege(current_user, current_schema(), 'CREATE'), has_table_privilege(current_user, 'chunks', 'SELECT, INSERT, UPDATE, DELETE');"
+```
+
+```bash
+curl -fsS https://<SITE_ADDRESS>/api/health
+docker compose -f docker-compose.prod.yml logs -f backend
+```
+
+Prima di considerare conclusa la migrazione, esegui una **prova di restore** del backup Neon in un database di test e verificare che `init_db()`, una ricerca e una chat funzionino lì. Il backup configurato ma mai ripristinato non è una verifica.
 
 ## Architettura
 

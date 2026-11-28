@@ -4,6 +4,7 @@ import json
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -13,8 +14,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.database import AsyncSessionLocal
 from app.models import Chunk, Document, EvalRun, Job, SecurityFinding, User
-from app.services.ingestion import chunk_segments, extract_segments
+from app.services.ingestion import Segment, chunk_segments, extract_segments
 from app.services.ollama import embed
+from app.services.privacy import (
+    SanitizationError,
+    sanitized_storage_path,
+    sanitize_optional,
+    sanitize_or_raise,
+)
 from app.services.security import scan_segments
 from app.services.summary import summarize_and_tag
 
@@ -23,6 +30,19 @@ logger = logging.getLogger(__name__)
 
 class JobCancelled(Exception):
     """Il job è stato annullato dall'utente prima del completamento."""
+
+
+def sanitize_anonymous_segments(segments: list[Segment]) -> list[Segment]:
+    """Anonimizza testo e metadati prima di chunking, security scan e DB."""
+    return [
+        replace(
+            segment,
+            content=sanitize_or_raise(segment.content),
+            sheet_name=sanitize_optional(segment.sheet_name),
+            section=sanitize_optional(segment.section),
+        )
+        for segment in segments
+    ]
 
 
 def _fingerprint(path: Path, payload: dict, security_reviewed: bool) -> str:
@@ -91,14 +111,27 @@ async def _run_process_job(db: AsyncSession, job: Job) -> None:
         raise ValueError("Documento non trovato")
 
     payload = job.payload or {}
+    if settings.privacy_anon:
+        # Il focus arriva dall'utente: va sanificato anche prima del job payload.
+        payload = dict(payload)
+        payload["focus"] = sanitize_or_raise(str(payload.get("focus") or "")) or None
     focus = payload.get("focus") or document.summary_focus
+    if settings.privacy_anon and focus:
+        focus = sanitize_or_raise(focus)
     skip_security = bool(payload.get("skip_security", False))
-    fingerprint = _fingerprint(
-        Path(document.stored_path), payload, bool(document.security_reviewed)
+    source = Path(document.stored_path)
+    # Con un file grezzo in staging non esiste ancora un fingerprint stabile:
+    # verrà calcolato dopo aver scritto la copia sanificata.
+    anon_source_ready = settings.privacy_anon and source.name.endswith(".anon.txt")
+    fingerprint = (
+        ""
+        if settings.privacy_anon and not anon_source_ready
+        else _fingerprint(source, payload, bool(document.security_reviewed))
     )
     # Un riavvio o un retry non devono rigenerare embedding già completati.
     if (
-        document.status == "ready"
+        fingerprint
+        and document.status == "ready"
         and document.index_fingerprint == fingerprint
         and await db.scalar(
             select(Chunk.id).where(Chunk.document_id == document.id).limit(1)
@@ -127,6 +160,32 @@ async def _run_process_job(db: AsyncSession, job: Job) -> None:
     segments, page_count, used_ocr = extract_segments(
         Path(document.stored_path), document.file_type
     )
+
+    # Punto di non ritorno della modalità anonima: tutto il testo viene
+    # sanificato prima di chunking, embedding, riassunto e persistenza.
+    if settings.privacy_anon and not anon_source_ready:
+        await _set_progress(db, job, 25, "Anonimizzazione del contenuto...")
+        try:
+            segments = sanitize_anonymous_segments(segments)
+        except SanitizationError as exc:
+            document.status = "needs_review"
+            document.error = str(exc)
+            await db.commit()
+            raise
+        safe_path = sanitized_storage_path(document.id)
+        safe_path.parent.mkdir(parents=True, exist_ok=True)
+        safe_path.write_text(
+            "\n\n".join(segment.content for segment in segments), encoding="utf-8"
+        )
+        document.stored_path = str(safe_path)
+        document.file_type = "txt"
+        document.filename = Path(document.filename).with_suffix(".txt").name
+        # Ora esiste una sorgente stabile anche per i retry.
+        fingerprint = _fingerprint(
+            safe_path, payload, bool(document.security_reviewed)
+        )
+        await db.commit()
+
     drafts = chunk_segments(segments)
     if not drafts:
         raise ValueError("Nessun testo utilizzabile estratto dal documento")
@@ -203,6 +262,8 @@ async def _run_summary_job(db: AsyncSession, job: Job) -> None:
     if document is None:
         raise ValueError("Documento non trovato")
     focus = (job.payload or {}).get("focus")
+    if focus and settings.privacy_anon:
+        focus = sanitize_or_raise(str(focus))
     if not focus:
         raise ValueError("Focus mancante")
 
@@ -234,12 +295,15 @@ async def _run_eval_generate_job(db: AsyncSession, job: Job) -> None:
     if user is None:
         raise ValueError("Utente del job non trovato")
     document_id = uuid.UUID(str(payload.get("document_id", "")))
+    group_name = str(payload.get("group_name") or "generale")
+    if settings.privacy_anon:
+        group_name = sanitize_or_raise(group_name)
     created = await generate_cases(
         db,
         user,
         document_id,
         int(payload.get("count", 20)),
-        str(payload.get("group_name") or "generale"),
+        group_name,
         progress=await _progress(db, job),
     )
     job.message = f"Generati {created} casi di test"
@@ -297,8 +361,17 @@ async def run_job(db: AsyncSession, job: Job) -> None:
                 run.error = "Benchmark annullato dall'utente"
                 run.finished_at = datetime.now(timezone.utc)
     except Exception as exc:  # noqa: BLE001 - il fallimento viene persistito
-        logger.exception("Job %s (%s) fallito", job.id, job.kind)
-        job.error = str(exc)[:1000]
+        if settings.privacy_anon:
+            # Traceback e messaggi possono contenere testo del documento: in anon
+            # non finiscono né nei log né nella colonna error.
+            logger.error("Job %s (%s) fallito", job.id, job.kind)
+            try:
+                job.error = sanitize_or_raise(str(exc))[:1000]
+            except SanitizationError:
+                job.error = "Elaborazione bloccata: anonimizzazione non riuscita"
+        else:
+            logger.exception("Job %s (%s) fallito", job.id, job.kind)
+            job.error = str(exc)[:1000]
         if job.kind == "eval_run" and (job.payload or {}).get("run_id"):
             run = await db.get(EvalRun, uuid.UUID(str(job.payload["run_id"])))
             if run is not None:
@@ -322,6 +395,17 @@ async def run_job(db: AsyncSession, job: Job) -> None:
         datetime.now(timezone.utc) if job.status in {"done", "failed"} else None
     )
     await db.commit()
+
+    # Il grezzo non può sopravvivere al job, nemmeno in caso di errore.
+    if settings.privacy_anon and job.document_id:
+        try:
+            document = await db.get(Document, job.document_id)
+            if document is not None and document.stored_path:
+                path = Path(document.stored_path)
+                if path.parent.name == "staging":
+                    path.unlink(missing_ok=True)
+        except Exception:  # noqa: BLE001 - pulizia best-effort, senza log PII
+            logger.error("Pulizia staging non riuscita per il job %s", job.id)
 
 
 async def claim_next_job(db: AsyncSession) -> Job | None:
@@ -347,5 +431,8 @@ async def worker_loop() -> None:
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001 - il worker non deve mai fermarsi
-            logger.exception("Errore nel worker job; nuovo tentativo tra un secondo")
+            if settings.privacy_anon:
+                logger.error("Errore nel worker job; nuovo tentativo tra un secondo")
+            else:
+                logger.exception("Errore nel worker job; nuovo tentativo tra un secondo")
         await asyncio.sleep(settings.job_poll_seconds)

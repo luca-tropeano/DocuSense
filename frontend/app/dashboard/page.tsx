@@ -428,8 +428,8 @@ export default function DashboardPage() {
                   style={{ width: `${Math.max(0, Math.min(100, activeJob.progress))}%` }}
                 />
               </div>
-              <p className="mt-1 text-xs text-slate-500">
-                {activeJob.progress}% · il documento resta nella coda anche se il backend si riavvia
+              <p className="mt-1 text-xs text-slate-500" aria-live="polite">
+                {activeJob.progress}% · elaborazione in corso
               </p>
             </div>
           ) : (
@@ -495,6 +495,17 @@ export default function DashboardPage() {
             </h4>
             <p className="mt-1 max-w-sm text-sm text-slate-500">
               Carica un PDF, Word, Excel o TXT per iniziare a cercare e fare domande.
+            </p>
+            <button
+              type="button"
+              onClick={() => inputRef.current?.click()}
+              className="btn-primary mt-5"
+            >
+              <UploadCloud size={16} />
+              Carica il primo documento
+            </button>
+            <p className="mt-4 text-xs text-slate-400">
+              1. Carica il file · 2. Attendi l’indicizzazione · 3. Fai una domanda in Chat
             </p>
           </div>
         ) : (

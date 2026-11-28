@@ -25,6 +25,7 @@ from app.services.access import get_accessible_document
 from app.services.audit import record_audit
 from app.services.eval import record_evaluation
 from app.services.ollama import OllamaError
+from app.services.privacy import SanitizationError, sanitize_or_raise
 from app.services.rag import (
     NO_ANSWER,
     answer,
@@ -41,6 +42,20 @@ router = APIRouter(prefix="/chat", tags=["chat"])
 def _sse(event: str, data: dict) -> str:
     """Codifica un evento SSE con payload JSON."""
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def _safe_text(value: str | None) -> str | None:
+    """Sanifica il testo utente prima di qualsiasi scrittura su DB."""
+    if value is None:
+        return None
+    try:
+        return sanitize_or_raise(value)
+    except SanitizationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+def _safe_tags(tags: list[str] | None) -> list[str]:
+    return [item for item in (_safe_text(tag) for tag in tags or []) if item]
 
 
 def _chat_retrieval() -> tuple[str, bool]:
@@ -84,7 +99,7 @@ async def _resolve_scope(
     document_id = payload.document_id or session.document_id
     if document_id is not None:
         await get_accessible_document(db, document_id, user)
-    tags = payload.tags or session.tags or []
+    tags = _safe_tags(payload.tags or session.tags or [])
     if payload.document_id is not None:
         session.document_id = document_id
     if payload.tags:
@@ -104,9 +119,9 @@ async def create_session(
         await get_accessible_document(db, payload.document_id, current_user)
     session = ChatSession(
         user_id=current_user.id,
-        title=payload.title or "Nuova chat",
+        title=_safe_text(payload.title) or "Nuova chat",
         document_id=payload.document_id,
-        tags=payload.tags,
+        tags=_safe_tags(payload.tags),
     )
     db.add(session)
     await db.commit()
@@ -181,6 +196,7 @@ async def send_message(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ChatMessage:
+    question = _safe_text(payload.content) or ""
     session = await _owned_session(db, session_id, current_user)
     history = await _history(db, session.id)
     document_id, tags, project_id = await _resolve_scope(
@@ -188,12 +204,10 @@ async def send_message(
     )
 
     if session.title in {"Nuova chat", "Nuova conversazione"}:
-        session.title = payload.content[:60] + ("…" if len(payload.content) > 60 else "")
+        session.title = question[:60] + ("…" if len(question) > 60 else "")
     session.updated_at = datetime.now(timezone.utc)
 
-    db.add(
-        ChatMessage(session_id=session.id, role="user", content=payload.content)
-    )
+    db.add(ChatMessage(session_id=session.id, role="user", content=question))
     record_audit(
         db,
         current_user,
@@ -206,7 +220,7 @@ async def send_message(
     await db.commit()
 
     try:
-        query, used_llm = await rewrite_query(payload.content, history)
+        query, used_llm = await rewrite_query(question, history)
         mode, rerank = _chat_retrieval()
         results = await retrieve(
             db,
@@ -221,10 +235,12 @@ async def send_message(
         )
         content, citations = await answer(query, results)
     except OllamaError:
-        query, used_llm, results = payload.content, False, []
+        query, used_llm, results = question, False, []
         content = "Il servizio di ricerca non è momentaneamente disponibile. Riprova tra poco."
         citations = []
 
+    content = _safe_text(content) or NO_ANSWER
+    safe_rewritten = _safe_text(query) or ""
     reply = ChatMessage(
         session_id=session.id,
         role="assistant",
@@ -237,13 +253,13 @@ async def send_message(
     record_evaluation(
         db,
         current_user,
-        payload.content,
+        question,
         content,
         citations,
         len(results),
         message_id=reply.id,
         extra={
-            "rewritten_query": query,
+            "rewritten_query": safe_rewritten,
             "query_rewritten_by_llm": used_llm,
             "history_turns": len(history),
             "document_id": str(document_id) if document_id else None,
@@ -263,6 +279,7 @@ async def send_message_stream(
     db: AsyncSession = Depends(get_db),
 ) -> StreamingResponse:
     """Invia un messaggio e restituisce la risposta RAG in streaming (SSE)."""
+    question = _safe_text(payload.content) or ""
     session = await _owned_session(db, session_id, current_user)
     history = await _history(db, session.id)
     document_id, tags, project_id = await _resolve_scope(
@@ -270,9 +287,9 @@ async def send_message_stream(
     )
 
     if session.title in {"Nuova chat", "Nuova conversazione"}:
-        session.title = payload.content[:60] + ("…" if len(payload.content) > 60 else "")
+        session.title = question[:60] + ("…" if len(question) > 60 else "")
     session.updated_at = datetime.now(timezone.utc)
-    db.add(ChatMessage(session_id=session.id, role="user", content=payload.content))
+    db.add(ChatMessage(session_id=session.id, role="user", content=question))
     record_audit(
         db,
         current_user,
@@ -289,7 +306,6 @@ async def send_message_stream(
 
     user_id = current_user.id
     is_admin = current_user.role == "admin"
-    question = payload.content
     session_uuid = session.id
 
     async def events():
@@ -311,9 +327,14 @@ async def send_message_stream(
                 collected: list[str] = []
                 async for piece in stream_answer(query, results):
                     collected.append(piece)
-                    yield _sse("delta", {"text": piece})
+                    # In anon il modello può ancora produrre identificativi a cavallo
+                    # tra frammenti: si invia un solo delta dopo la sanificazione.
+                    if not settings.privacy_anon:
+                        yield _sse("delta", {"text": piece})
 
-                content = "".join(collected).strip() or NO_ANSWER
+                content = _safe_text("".join(collected).strip()) or NO_ANSWER
+                if settings.privacy_anon:
+                    yield _sse("delta", {"text": content})
                 citations = build_citations(content, results)
                 if results and not citations and NO_ANSWER not in content:
                     content = NO_ANSWER
@@ -340,7 +361,7 @@ async def send_message_stream(
                         used_stream=True,
                         message_id=reply.id,
                         extra={
-                            "rewritten_query": query,
+                            "rewritten_query": _safe_text(query) or "",
                             "query_rewritten_by_llm": used_llm,
                             "history_turns": len(history),
                             "document_id": str(document_id) if document_id else None,
@@ -351,9 +372,17 @@ async def send_message_stream(
                 yield _sse(
                     "done", ChatMessageOut.model_validate(reply).model_dump(mode="json")
                 )
+            except SanitizationError as exc:
+                logger.error("Anonimizzazione bloccata per la chat %s", session_uuid)
+                yield _sse("error", {"message": str(exc)})
             except Exception as exc:  # noqa: BLE001 - errore segnalato al client
-                logger.exception("Streaming RAG fallito per la chat %s", session_uuid)
-                yield _sse("error", {"message": f"Generazione non riuscita: {exc}"})
+                if settings.privacy_anon:
+                    logger.error("Streaming RAG fallito per la chat %s", session_uuid)
+                    message = "Generazione non riuscita. Riprova tra poco."
+                else:
+                    logger.exception("Streaming RAG fallito per la chat %s", session_uuid)
+                    message = f"Generazione non riuscita: {exc}"
+                yield _sse("error", {"message": message})
 
     return StreamingResponse(
         events(),
@@ -380,6 +409,7 @@ async def give_feedback(
     if session is None or session.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Messaggio non trovato")
 
+    comment = _safe_text(payload.comment)
     feedback = await db.scalar(
         select(AnswerFeedback).where(
             AnswerFeedback.message_id == message_id,
@@ -391,12 +421,12 @@ async def give_feedback(
             message_id=message_id,
             user_id=current_user.id,
             rating=payload.rating,
-            comment=payload.comment,
+            comment=comment,
         )
         db.add(feedback)
     else:
         feedback.rating = payload.rating
-        feedback.comment = payload.comment
+        feedback.comment = comment
 
     evaluation = await db.scalar(
         select(RagEvaluation).where(RagEvaluation.message_id == message_id)
