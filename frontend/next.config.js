@@ -1,4 +1,5 @@
 /** @type {import('next').NextConfig} */
+/* eslint-disable @typescript-eslint/no-require-imports -- config Next.js in CommonJS */
 const nextConfig = {
   output: "standalone",
   reactStrictMode: true,

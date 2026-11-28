@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DESKTOP = ROOT / "desktop"
 RELEASE = DESKTOP / "release"
 FRONTEND = ROOT / "frontend"
+NPM = "npm.cmd" if sys.platform == "win32" else "npm"
 
 
 def run(command: list[str], cwd: Path) -> None:
@@ -84,9 +85,17 @@ def build_backend(python: Path) -> None:
 
 def build() -> None:
     python = python_executable()
-    run(["npm", "run", "build:desktop"], ROOT / "frontend")
-    run(["npm", "run", "tauri", "--", "build"], DESKTOP)
+    run([NPM, "run", "build:desktop"], ROOT / "frontend")
+    run([NPM, "run", "tauri", "--", "build"], DESKTOP)
     build_backend(python)
+
+    # PyInstaller crea una sottocartella con exe e _internal: la appiattiamo
+    # così il launcher trova backend/backend-server.exe accanto alle risorse.
+    onedir = RELEASE / "backend" / "backend-server"
+    if onedir.is_dir():
+        for item in onedir.iterdir():
+            shutil.move(str(item), str(RELEASE / "backend" / item.name))
+        onedir.rmdir()
 
     static_source = FRONTEND / "out-desktop"
     static_target = RELEASE / "frontend" / "out-desktop"

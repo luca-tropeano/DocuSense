@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "build:desktop": "node scripts/build-desktop.js",
+    "build:desktop": "node scripts/build-desktop.mjs",
     "lint": "eslint ."
   },
   "dependencies": {

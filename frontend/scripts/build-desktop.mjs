@@ -1,9 +1,10 @@
 /* Build statica per DocuSense Desktop, compatibile con Windows e Linux. */
-const { spawnSync } = require("node:child_process");
-const path = require("node:path");
+import { spawnSync } from "node:child_process";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = path.resolve(__dirname, "..");
-const nextBin = require.resolve("next/dist/bin/next");
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const nextBin = resolve(root, "node_modules/next/dist/bin/next");
 
 const result = spawnSync(process.execPath, [nextBin, "build"], {
   cwd: root,
