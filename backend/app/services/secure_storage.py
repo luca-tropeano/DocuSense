@@ -29,6 +29,10 @@ _NONCE_LEN = 12
 _KEY_LEN = 32
 _HEADER_LEN = len(MAGIC) + _SALT_LEN + _NONCE_LEN
 _MIN_KEY_CHARS = 16
+_PLACEHOLDER_KEYS = {
+    "cambia-questa-chiave-di-cifratura-lunga-e-casuale",
+    "cambia-questa-chiave-in-produzione",
+}
 
 
 class StorageEncryptionError(RuntimeError):
@@ -40,6 +44,11 @@ def _passphrase() -> bytes:
     if len(value) < _MIN_KEY_CHARS:
         raise StorageEncryptionError(
             "STORAGE_ENCRYPTION_KEY deve contenere almeno 16 caratteri casuali"
+        )
+    if value in _PLACEHOLDER_KEYS:
+        raise StorageEncryptionError(
+            "STORAGE_ENCRYPTION_KEY è ancora il valore predefinito: "
+            "generane uno casuale con scripts/setup_local_env.py"
         )
     return value.encode("utf-8")
 

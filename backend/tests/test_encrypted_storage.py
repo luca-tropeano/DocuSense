@@ -91,6 +91,15 @@ class EncryptedStorageTests(unittest.TestCase):
         with patch.object(settings, "storage_encryption_key", "corta"):
             with self.assertRaises(StorageEncryptionError):
                 encrypt_bytes(b"segreto")
+        with patch.object(
+            settings,
+            "storage_encryption_key",
+            "cambia-questa-chiave-di-cifratura-lunga-e-casuale",
+        ):
+            with self.assertRaises(StorageEncryptionError):
+                encrypt_bytes(b"segreto")
+            with self.assertRaises(StorageEncryptionError):
+                validate_storage_key()
 
     def test_write_is_atomic_and_leaves_no_plaintext(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

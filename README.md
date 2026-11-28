@@ -75,7 +75,9 @@ L'interfaccia è pensata anche per studenti delle scuole superiori e dell'univer
 - **Analisi Excel**: media, somma, massimo, minimo e conteggio calcolati in modo deterministico dalle celle, con fallback LLM e citazioni del foglio/riga
 - **Document Security Analyzer**: rilevamento di chiavi private, token, credenziali, carte di credito, codici fiscali, IBAN, email e telefoni, sempre con valore mascherato
 
-## Avvio rapido
+## Installazione locale
+
+Serve solo **Docker** (Docker Desktop su Windows/macOS) e circa 3 GB di spazio per i modelli. Non servono dominio, HTTPS, account cloud o chiavi API: database, backend, frontend e Ollama vengono avviati insieme sul proprio computer. Le porte sono legate a `127.0.0.1`, quindi i servizi non sono raggiungibili dalla rete.
 
 > **Windows:** Docker Desktop richiede WSL2. Se non è già attivo, esegui da PowerShell con privilegi di amministratore:
 > `dism /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart`,
@@ -83,11 +85,17 @@ L'interfaccia è pensata anche per studenti delle scuole superiori e dell'univer
 > poi `wsl --install --no-distribution` e riavvia il computer.
 
 ```bash
-cp .env.example .env
+git clone https://github.com/luca-tropeano/DocuSense.git
+cd DocuSense
+python scripts/setup_local_env.py
 docker compose up -d --build
 ```
 
-Servizi esposti:
+`setup_local_env.py` copia `.env.example` in `.env` e genera `JWT_SECRET` e `STORAGE_ENCRYPTION_KEY` casuali, senza stamparli. Se `.env` esiste già non lo tocca: le credenziali e i documenti cifrati restano invariati. Il file `.env` non viene mai committato.
+
+Apri **http://localhost:3000** e registrati: il primo account registrato diventa amministratore.
+
+Servizi disponibili in locale:
 
 - Frontend: http://localhost:3000
 - API + Swagger: http://localhost:8000 / http://localhost:8000/docs
