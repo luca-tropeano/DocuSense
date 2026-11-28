@@ -412,7 +412,7 @@ cd backend && python -m unittest discover -s tests -v
 cd ../frontend && npx tsc --noEmit && npm run lint && npm run build
 ```
 
-Il workflow `.github/workflows/ci.yml` replica questi controlli in GitHub Actions e, sul branch `main`, pubblica le immagini `ghcr.io/<owner>/<repo>/backend` e `/frontend` con tag `latest` e SHA del commit.
+Il workflow `.github/workflows/ci.yml` replica questi controlli in GitHub Actions e, sui branch `main` e `master`, pubblica le immagini `ghcr.io/<owner>/<repo-minuscolo>/backend` e `/frontend` con tag `latest` e SHA del commit (per questo repository: `ghcr.io/luca-tropeano/docusense/backend` e `/frontend`).
 
 Per creare un documento di demo senza dati personali:
 
