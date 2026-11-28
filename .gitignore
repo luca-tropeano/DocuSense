@@ -12,3 +12,5 @@ dist/
 uploads/
 *.log
 .DS_Store
+neon-password*
+*.neon-password

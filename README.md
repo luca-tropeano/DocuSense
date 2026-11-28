@@ -232,6 +232,15 @@ python scripts/release_preflight.py /percorso/.env.di.produzione
 
 Lo script controlla solo forma e coerenza (non stampa segreti): database remoto con TLS, dominio pubblico, API same-origin, chiave di cifratura, Ollama non pubblico, CI abilitata sul branch attivo e remote Git presente. Segnala inoltre le azioni che non possono essere automatizzate senza accesso esterno: rotazione della password Neon se è stata condivisa, conoscenza dell'IP di uscita del backend per l'allowlist, verifica HTTPS end-to-end e publishing GHCR. Il checkpoint è pronto solo quando non restano voci `KO` o `MANUALE`.
 
+Se la password del ruolo Neon è stata condivisa, ruotala con una chiave API temporanea senza incollare segreti in chat:
+
+```bash
+export NEON_API_KEY=<chiave_temporanea>
+python scripts/rotate_neon_password.py --password-file neon-password.txt
+```
+
+Lo script individua progetto, branch e ruolo (`neondb_owner`), attende la fine delle operazioni, non stampa la password e la scrive solo nel file indicato. Aggiorna `DATABASE_URL` con il nuovo valore, poi elimina il file: i file `neon-password*` sono esclusi da Git.
+
 Verifica manuale consigliata su un database Neon di test (converti l'URL `postgresql+asyncpg://` in `postgresql://` per `psql`):
 
 ```bash
