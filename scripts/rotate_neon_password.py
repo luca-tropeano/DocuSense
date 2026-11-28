@@ -5,6 +5,7 @@ con --password-file. Elimina il file dopo aver aggiornato DATABASE_URL.
 
 Variabili d'ambiente:
     NEON_API_KEY   obbligatoria, chiave API temporanea
+    NEON_ORG_ID    facoltativa; se assente viene usata l'unica organizzazione disponibile
     NEON_PROJECT_ID  facoltativa; se assente cerca il progetto "docusense-test"
     NEON_BRANCH_ID   facoltativa; se assente la deduce dall'endpoint noto
     NEON_ROLE_NAME   facoltativa; default "neondb_owner"
@@ -22,6 +23,7 @@ import os
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -35,7 +37,10 @@ class RotationError(RuntimeError):
     pass
 
 
-def api(method: str, path: str, api_key: str) -> Any:
+def api(method: str, path: str, api_key: str, org_id: str = "") -> Any:
+    if org_id:
+        separator = "&" if "?" in path else "?"
+        path = f"{path}{separator}org_id={urllib.parse.quote(org_id)}"
     request = urllib.request.Request(
         f"{API}{path}",
         method=method,
@@ -75,11 +80,24 @@ def redact(body: str) -> str:
     return json.dumps(scrub(data), ensure_ascii=False)[:400]
 
 
-def find_project(api_key: str) -> str:
+def find_org(api_key: str) -> str:
+    explicit = os.environ.get("NEON_ORG_ID", "").strip()
+    if explicit:
+        return explicit
+    organizations = api("GET", "/users/me/organizations", api_key).get("organizations", [])
+    if len(organizations) != 1:
+        names = ", ".join(f"{item.get('name', '?')}={item.get('id', '?')}" for item in organizations)
+        raise RotationError(
+            f"organizzazione non univoca: {names or 'nessuna'}. Imposta NEON_ORG_ID."
+        )
+    return organizations[0]["id"]
+
+
+def find_project(api_key: str, org_id: str) -> str:
     explicit = os.environ.get("NEON_PROJECT_ID", "").strip()
     if explicit:
         return explicit
-    projects = api("GET", "/projects", api_key).get("projects", [])
+    projects = api("GET", "/projects", api_key, org_id).get("projects", [])
     matches = [item for item in projects if item.get("name") == PROJECT_NAME]
     if len(matches) != 1:
         names = ", ".join(sorted(item.get("name", "?") for item in projects))
@@ -90,11 +108,11 @@ def find_project(api_key: str) -> str:
     return matches[0]["id"]
 
 
-def find_branch(project_id: str, api_key: str) -> str:
+def find_branch(project_id: str, api_key: str, org_id: str) -> str:
     explicit = os.environ.get("NEON_BRANCH_ID", "").strip()
     if explicit:
         return explicit
-    endpoints = api("GET", f"/projects/{project_id}/endpoints", api_key).get("endpoints", [])
+    endpoints = api("GET", f"/projects/{project_id}/endpoints", api_key, org_id).get("endpoints", [])
     matches = [
         item for item in endpoints
         if item.get("host") == ENDPOINT_HOST or item.get("id") == ENDPOINT_HOST.split(".")[0]
@@ -106,22 +124,26 @@ def find_branch(project_id: str, api_key: str) -> str:
     return matches[0]["branch_id"]
 
 
-def wait_for_operations(project_id: str, operations: list[dict[str, Any]], api_key: str) -> None:
+def wait_for_operations(project_id: str, operations: list[dict[str, Any]], api_key: str, org_id: str) -> None:
     for operation in operations:
         operation_id = operation.get("id")
         if not operation_id:
             continue
         state = operation.get("status", "running")
         for _ in range(30):
-            if state in {"completed", "failed"}:
+            if state in {"finished", "completed"}:
                 break
+            if state in {"failed", "error"}:
+                raise RotationError(f"operazione {operation_id} fallita: {state}")
             time.sleep(2)
-            state = api(
+            response = api(
                 "GET",
                 f"/projects/{project_id}/operations/{operation_id}",
                 api_key,
-            ).get("status", "unknown")
-        if state != "completed":
+                org_id,
+            )
+            state = response.get("operation", response).get("status", "unknown")
+        if state not in {"finished", "completed"}:
             raise RotationError(f"operazione {operation_id} non completata: {state}")
 
 
@@ -141,21 +163,23 @@ def main() -> int:
         return 2
 
     try:
-        project_id = find_project(api_key)
-        branch_id = find_branch(project_id, api_key)
+        org_id = find_org(api_key)
+        project_id = find_project(api_key, org_id)
+        branch_id = find_branch(project_id, api_key, org_id)
         role = os.environ.get("NEON_ROLE_NAME", "neondb_owner").strip() or "neondb_owner"
 
-        print(f"Progetto: {project_id} · branch: {branch_id} · ruolo: {role}")
+        print(f"Organizzazione: {org_id} · progetto: {project_id} · branch: {branch_id} · ruolo: {role}")
         result = api(
             "POST",
             f"/projects/{project_id}/branches/{branch_id}/roles/{role}/reset_password",
             api_key,
+            org_id,
         )
         password = result.get("role", {}).get("password", "")
         if not password:
             raise RotationError("risposta API senza password; verificare manualmente su Neon")
 
-        wait_for_operations(project_id, result.get("operations", []), api_key)
+        wait_for_operations(project_id, result.get("operations", []), api_key, org_id)
 
         args.password_file.parent.mkdir(parents=True, exist_ok=True)
         args.password_file.write_text(password + "\n", encoding="utf-8")

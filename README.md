@@ -239,7 +239,9 @@ export NEON_API_KEY=<chiave_temporanea>
 python scripts/rotate_neon_password.py --password-file neon-password.txt
 ```
 
-Lo script individua progetto, branch e ruolo (`neondb_owner`), attende la fine delle operazioni, non stampa la password e la scrive solo nel file indicato. Aggiorna `DATABASE_URL` con il nuovo valore, poi elimina il file: i file `neon-password*` sono esclusi da Git.
+Lo script individua organizzazione, progetto, branch e ruolo (`neondb_owner`), attende la fine delle operazioni, non stampa la password e la scrive solo nel file indicato. Se l'account ha più organizzazioni, imposta anche `NEON_ORG_ID`. Aggiorna `DATABASE_URL` con il nuovo valore, poi elimina il file: i file `neon-password*` sono esclusi da Git.
+
+La chiave API è temporanea: **revocala subito** da **Account settings → API keys** dopo la rotazione, soprattutto se è stata incollata in una chat o in un ticket. Se la rotazione riesce ma il polling dell'operazione fallisce, la password corrente si può recuperare con `GET /projects/{project_id}/branches/{branch_id}/roles/{role_name}/reveal_password`, senza avviare una seconda rotazione.
 
 Verifica manuale consigliata su un database Neon di test (converti l'URL `postgresql+asyncpg://` in `postgresql://` per `psql`):
 
