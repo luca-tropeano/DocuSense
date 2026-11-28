@@ -7,6 +7,7 @@ Prerequisiti: Node.js, Rust con MSVC, Python 3.11 e PyInstaller nel venv desktop
 from __future__ import annotations
 
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -21,6 +22,20 @@ NPM = "npm.cmd" if sys.platform == "win32" else "npm"
 def run(command: list[str], cwd: Path) -> None:
     print(f"\n> {' '.join(command)}  ({cwd})")
     subprocess.run(command, cwd=cwd, check=True)
+
+
+def clean_dir(path: Path) -> None:
+    """Rimuove output generati anche se alcuni file sono in sola lettura."""
+
+    def fix_permissions(function: object, target: str, _error: object) -> None:
+        try:
+            Path(target).chmod(stat.S_IWRITE)
+            function(target)  # type: ignore[operator]
+        except OSError:
+            pass
+
+    if path.exists():
+        shutil.rmtree(path, onerror=fix_permissions)
 
 
 def python_executable() -> Path:
@@ -39,9 +54,10 @@ def python_executable() -> Path:
 
 def build_backend(python: Path) -> None:
     output = RELEASE / "backend"
-    if output.exists():
-        shutil.rmtree(output)
+    clean_dir(output)
     output.mkdir(parents=True, exist_ok=True)
+    workpath = DESKTOP / "build" / "pyinstaller"
+    clean_dir(workpath)
 
     command = [
         str(python),
@@ -55,7 +71,7 @@ def build_backend(python: Path) -> None:
         "--distpath",
         str(output),
         "--workpath",
-        str(DESKTOP / "build" / "pyinstaller"),
+        str(workpath),
         "--specpath",
         str(DESKTOP / "build"),
         "--paths",
@@ -85,6 +101,7 @@ def build_backend(python: Path) -> None:
 
 def build() -> None:
     python = python_executable()
+    clean_dir(FRONTEND / ".next")
     run([NPM, "run", "build:desktop"], ROOT / "frontend")
     run([NPM, "run", "tauri", "--", "build"], DESKTOP)
     build_backend(python)
@@ -99,8 +116,7 @@ def build() -> None:
 
     static_source = FRONTEND / "out-desktop"
     static_target = RELEASE / "frontend" / "out-desktop"
-    if static_target.exists():
-        shutil.rmtree(static_target)
+    clean_dir(static_target)
     static_target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(static_source, static_target)
 

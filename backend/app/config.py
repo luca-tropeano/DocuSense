@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     # Desktop: se impostato, il backend serve anche il frontend esportato in
     # statico, mantenendo API e UI sullo stesso origin loopback.
     desktop_static_dir: str = ""
+    # "web" mantiene registrazione pubblica e interfaccia admin completa.
+    # "single_user" consente solo il primo account (proprietario) e nasconde
+    # l'amministrazione nella UI, lasciando intatte le autorizzazioni backend.
+    app_mode: str = "web"
 
     # Privacy by design. In "anon" nessun dato identificabile viene scritto su
     # DB/log o inviato a Ollama: se la sanificazione non riesce, si blocca.
@@ -121,6 +125,18 @@ class Settings(BaseSettings):
                 parts.fragment,
             )
         )
+
+    @field_validator("app_mode")
+    @classmethod
+    def normalize_app_mode(cls, value: str) -> str:
+        mode = value.strip().lower()
+        if mode not in {"web", "single_user"}:
+            raise ValueError("APP_MODE deve essere 'web' o 'single_user'")
+        return mode
+
+    @property
+    def single_user(self) -> bool:
+        return self.app_mode == "single_user"
 
     @property
     def cors_origin_list(self) -> list[str]:

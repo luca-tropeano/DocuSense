@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -18,11 +18,13 @@ import {
 import Alert from "@/components/Alert";
 import Spinner from "@/components/Spinner";
 import SsoButtons from "@/components/SsoButtons";
+import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
 export default function RegisterPage() {
   const router = useRouter();
   const { register, login, loading: authLoading } = useAuth();
+  const [checking, setChecking] = useState(true);
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -30,6 +32,19 @@ export default function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    api.config
+      .get()
+      .then((config) => {
+        if (config.app_mode === "single_user" && !config.setup_required) {
+          router.replace("/login");
+          return;
+        }
+        setChecking(false);
+      })
+      .catch(() => setChecking(false));
+  }, [router]);
 
   function validate(): string | null {
     if (!email.trim()) return "Inserisci il tuo indirizzo email.";
@@ -65,6 +80,17 @@ export default function RegisterPage() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  if (checking) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-50">
+        <div className="flex flex-col items-center gap-3 text-slate-500">
+          <Spinner size={28} />
+          <p className="text-sm">Verifica della configurazione…</p>
+        </div>
+      </main>
+    );
   }
 
   const busy = submitting || authLoading;

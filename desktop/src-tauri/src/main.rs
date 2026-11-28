@@ -120,6 +120,13 @@ fn validate_config(config: &HashMap<String, String>) -> Result<(), String> {
     if !(ollama.contains("127.0.0.1") || ollama.contains("localhost")) {
         return Err("OLLAMA_BASE_URL deve puntare a Ollama locale".into());
     }
+    let app_mode = config
+        .get("APP_MODE")
+        .map(String::as_str)
+        .unwrap_or("single_user");
+    if app_mode != "web" && app_mode != "single_user" {
+        return Err("APP_MODE deve essere `web` o `single_user`".into());
+    }
     Ok(())
 }
 
@@ -128,6 +135,9 @@ fn load_config() -> HashMap<String, String> {
     config.insert("PORT".into(), "8765".into());
     config.insert("BACKEND_PYTHON".into(), "python".into());
     config.insert("BACKEND_EXECUTABLE".into(), String::new());
+    // La build desktop è personale: un solo proprietario, admin nascosto e
+    // registrazione pubblica chiusa dopo il primo avvio.
+    config.insert("APP_MODE".into(), "single_user".into());
     config.insert(
         "DATABASE_URL".into(),
         "postgresql+asyncpg://documentsense:documentsense@127.0.0.1:5432/documentsense".into(),
@@ -286,6 +296,10 @@ fn spawn_backend(config: &HashMap<String, String>, port: u16) -> Result<Child, S
                 .get("STORAGE_ENCRYPTION_KEY")
                 .map(String::as_str)
                 .unwrap_or(""),
+        )
+        .env(
+            "APP_MODE",
+            config.get("APP_MODE").map(String::as_str).unwrap_or("single_user"),
         )
         .env("DESKTOP_STATIC_DIR", static_dir)
         .env("UPLOAD_DIR", upload_dir)

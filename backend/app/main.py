@@ -3,15 +3,16 @@ import logging
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import settings
-from app.database import AsyncSessionLocal, init_db
-from app.models import Job
+from app.database import AsyncSessionLocal, get_db, init_db
+from app.models import Job, User
 from app.observability import ObservabilityMiddleware
 from app.routers import (
     admin,
@@ -35,6 +36,7 @@ from app.services.jobs import worker_loop
 from app.services.ollama import close_client, ensure_models, is_ready
 from app.services.privacy import cleanup_staging
 from app.services.secure_storage import migrate_legacy_originals
+from app.services.setup import setup_required, setup_status
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -128,13 +130,22 @@ async def health() -> dict[str, str | bool]:
 
 
 @app.get("/api/config", tags=["info"])
-async def public_config() -> dict[str, str | bool]:
+async def public_config(db: AsyncSession = Depends(get_db)) -> dict[str, str | bool]:
     """Flag non sensibili usati dal frontend per adattare l'interfaccia."""
+    users = await db.scalar(select(func.count()).select_from(User)) or 0
     return {
         "privacy_mode": "anon" if settings.privacy_anon else "off",
         "preview_enabled": settings.preview_enabled,
         "keep_original": settings.keep_original,
+        "app_mode": settings.app_mode,
+        "setup_required": setup_required(settings.app_mode, users),
     }
+
+
+@app.get("/api/setup/status", tags=["info"])
+async def public_setup_status(db: AsyncSession = Depends(get_db)) -> dict[str, object]:
+    """Verifica dei servizi locali per la configurazione guidata."""
+    return await setup_status(db)
 
 
 class SPAStaticFiles(StaticFiles):

@@ -74,6 +74,7 @@ Le variabili rilevanti sono:
 | `BACKEND_PYTHON` | Python con le dipendenze del backend, nella build sorgente |
 | `BACKEND_EXECUTABLE` | Percorso alternativo del backend congelato (opzionale) |
 | `PORT` | Porta loopback del backend (predefinita `8765`) |
+| `APP_MODE` | `single_user` (predefinito desktop): solo account proprietario e admin nascosto; `web` mantiene la registrazione pubblica |
 | `DATABASE_URL` | Deve puntare a PostgreSQL su `127.0.0.1` (il nome Docker `db` viene riscritto) |
 | `OLLAMA_BASE_URL` | Deve puntare a Ollama su `127.0.0.1` (il nome Docker `ollama` viene riscritto) |
 | `JWT_SECRET` | Obbligatorio, almeno 32 caratteri, non segnaposto |
@@ -83,6 +84,19 @@ Le variabili rilevanti sono:
 La validazione è fail-closed: se una chiave manca o è un segnaposto noto,
 l'app mostra l'errore e non espone alcuna API. Nessun segreto finisce nel
 repository o nei log di diagnostica.
+
+## Primo avvio
+
+In `APP_MODE=single_user` la prima apertura mostra la configurazione guidata:
+verifica di database, motore AI, modelli e spazio disponibile, poi creazione
+dell'account proprietario. Dopo la
+creazione dell'account la registrazione pubblica viene chiusa anche lato
+backend, mentre il ruolo admin resta attivo per le autorizzazioni.
+
+L'interfaccia quotidiana non mostra le pagine di amministrazione: diagnostiche,
+audit, qualità RAG, sicurezza e gestione utenti sono raggruppate in
+**Impostazioni avanzate**, visibili solo al proprietario. I ruoli e le ACL del
+backend non sono stati rimossi.
 
 Per abilitare log diagnostici temporanei (solo stati, mai chiavi):
 

@@ -18,6 +18,7 @@ from app.schemas import OAuthProviderOut
 from app.security import create_access_token
 from app.services.accounts import account_email, account_full_name, account_subject
 from app.services.privacy import safe_log_value
+from app.services.setup import registration_allowed
 from app.services.oauth import (
     OAuthError,
     authorization_url,
@@ -117,6 +118,10 @@ async def _resolve_user(db: AsyncSession, identity) -> User:
     is_first = False
     if user is None:
         total = await db.scalar(select(func.count()).select_from(User)) or 0
+        if not registration_allowed(settings.app_mode, total):
+            raise OAuthError(
+                "Registrazione disabilitata: esiste già un account proprietario"
+            )
         is_first = total == 0
         user = User(
             email=email,

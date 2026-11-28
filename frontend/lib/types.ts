@@ -290,6 +290,8 @@ export interface AppConfig {
   privacy_mode: "off" | "anon";
   preview_enabled: boolean;
   keep_original: boolean;
+  app_mode: "web" | "single_user";
+  setup_required: boolean;
 }
 
 export interface ObservabilityMetrics {

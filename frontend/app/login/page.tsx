@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -17,16 +17,23 @@ import {
 import Alert from "@/components/Alert";
 import Spinner from "@/components/Spinner";
 import SsoButtons from "@/components/SsoButtons";
+import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import type { AppConfig } from "@/lib/types";
 
 export default function LoginPage() {
   const router = useRouter();
   const { login, loading: authLoading } = useAuth();
+  const [config, setConfig] = useState<AppConfig | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    api.config.get().then(setConfig).catch(() => undefined);
+  }, []);
 
   function validate(): string | null {
     if (!email.trim()) return "Inserisci il tuo indirizzo email.";
@@ -198,15 +205,27 @@ export default function LoginPage() {
 
           <SsoButtons />
 
-          <p className="mt-8 text-center text-sm text-slate-500">
-            Non hai ancora un account?{" "}
-            <Link
-              href="/register"
-              className="font-semibold text-brand-600 hover:text-brand-700 hover:underline"
-            >
-              Registrati
-            </Link>
-          </p>
+          {config?.setup_required ? (
+            <p className="mt-8 text-center text-sm text-slate-500">
+              Prima configurazione?{" "}
+              <Link
+                href="/setup"
+                className="font-semibold text-brand-600 hover:text-brand-700 hover:underline"
+              >
+                Configura DocuSense
+              </Link>
+            </p>
+          ) : config?.app_mode !== "single_user" ? (
+            <p className="mt-8 text-center text-sm text-slate-500">
+              Non hai ancora un account?{" "}
+              <Link
+                href="/register"
+                className="font-semibold text-brand-600 hover:text-brand-700 hover:underline"
+              >
+                Registrati
+              </Link>
+            </p>
+          ) : null}
         </div>
       </section>
     </main>

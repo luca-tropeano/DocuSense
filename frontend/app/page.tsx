@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import Spinner from "@/components/Spinner";
 
@@ -11,7 +12,22 @@ export default function HomePage() {
 
   useEffect(() => {
     if (loading) return;
-    router.replace(token ? "/dashboard" : "/login");
+    let active = true;
+    api.config
+      .get()
+      .then((config) => {
+        if (active) {
+          router.replace(
+            config.setup_required ? "/setup" : token ? "/dashboard" : "/login",
+          );
+        }
+      })
+      .catch(() => {
+        if (active) router.replace(token ? "/dashboard" : "/login");
+      });
+    return () => {
+      active = false;
+    };
   }, [loading, token, router]);
 
   return (

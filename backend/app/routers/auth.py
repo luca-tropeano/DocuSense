@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.database import get_db
 from app.deps import get_current_user
 from app.models import User, UserIdentity
@@ -17,6 +18,7 @@ from app.schemas import (
 from app.security import create_access_token, hash_password, verify_password
 from app.services.accounts import account_email, account_full_name
 from app.services.audit import record_audit
+from app.services.setup import registration_allowed
 from app.services.users import (
     identity_payloads,
     linked_providers,
@@ -41,6 +43,11 @@ async def register(
         raise HTTPException(status_code=400, detail=detail)
 
     total = await db.scalar(select(func.count()).select_from(User)) or 0
+    if not registration_allowed(settings.app_mode, total):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Registrazione disabilitata: esiste già un account proprietario",
+        )
     user = User(
         email=email,
         hashed_password=hash_password(payload.password),

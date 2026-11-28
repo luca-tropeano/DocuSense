@@ -13,6 +13,7 @@ import {
   Network,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Target,
   UserRound,
@@ -20,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import Spinner from "@/components/Spinner";
+import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
 const navItems = [
@@ -29,6 +31,13 @@ const navItems = [
   { href: "/dashboard/projects", label: "Materie", icon: FolderKanban, group: "more" },
   { href: "/dashboard/tools", label: "Strumenti di studio", icon: Sparkles, group: "more" },
   { href: "/dashboard/profile", label: "Profilo", icon: UserRound, group: "more" },
+  {
+    href: "/dashboard/settings",
+    label: "Impostazioni avanzate",
+    icon: SlidersHorizontal,
+    group: "more",
+    adminOnly: true,
+  },
   { href: "/dashboard/security", label: "Sicurezza", icon: ShieldCheck, group: "more", adminOnly: true },
   { href: "/dashboard/audit", label: "Audit log", icon: History, group: "more", adminOnly: true },
   { href: "/dashboard/eval", label: "Qualità RAG", icon: Target, group: "more", adminOnly: true },
@@ -52,6 +61,7 @@ function pageTitle(pathname: string): string {
   if (pathname.startsWith("/dashboard/eval")) return "Qualità RAG";
   if (pathname.startsWith("/dashboard/engineering")) return "Engineering Edition";
   if (pathname.startsWith("/dashboard/profile")) return "Profilo";
+  if (pathname.startsWith("/dashboard/settings")) return "Impostazioni avanzate";
   if (pathname.startsWith("/dashboard/admin")) return "Gestione utenti";
   return "La tua area di studio";
 }
@@ -65,10 +75,18 @@ export default function DashboardLayout({
   const pathname = usePathname();
   const { user, token, loading, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [singleUser, setSingleUser] = useState(false);
 
   useEffect(() => {
     if (!loading && !token) router.replace("/login");
   }, [loading, token, router]);
+
+  useEffect(() => {
+    api.config
+      .get()
+      .then((config) => setSingleUser(config.app_mode === "single_user"))
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     setMobileOpen(false);
@@ -95,10 +113,11 @@ export default function DashboardLayout({
   const renderNavItems = (group: "main" | "more") =>
     navItems
       .filter((item) => item.group === group)
-      .filter(
-        (item) =>
-          !("adminOnly" in item && item.adminOnly) || user?.role === "admin",
-      )
+      .filter((item) => {
+        if (!("adminOnly" in item && item.adminOnly)) return true;
+        if (singleUser) return item.href === "/dashboard/settings";
+        return user?.role === "admin";
+      })
       .map(({ href, label, icon: Icon }) => {
         const active =
           href === "/dashboard" ? pathname === href : pathname.startsWith(href);
@@ -205,7 +224,7 @@ export default function DashboardLayout({
           <h1 className="text-base font-semibold text-slate-900 sm:text-lg">
             {pageTitle(pathname)}
           </h1>
-          {user?.role === "admin" && (
+          {user?.role === "admin" && !singleUser && (
             <span className="ml-auto rounded-full bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700">
               Amministratore
             </span>
