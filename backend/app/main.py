@@ -7,7 +7,6 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -139,7 +138,10 @@ async def public_config(db: AsyncSession = Depends(get_db)) -> dict[str, str | b
     """
     try:
         users = await db.scalar(select(func.count()).select_from(User)) or 0
-    except SQLAlchemyError:
+    except Exception:
+        # DNS, driver e pool possono sollevare tipi diversi: questo flag è
+        # solo informativo e in single-user resta fail closed.
+        logger.warning("Conteggio utenti non disponibile per /api/config")
         users = 0
     return {
         "privacy_mode": "anon" if settings.privacy_anon else "off",

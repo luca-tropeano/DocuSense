@@ -5,7 +5,6 @@ import unittest
 from unittest import mock
 
 from fastapi.testclient import TestClient
-from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import settings, Settings
 from app.database import get_db
@@ -24,10 +23,10 @@ class _CountSession:
 
 
 class _BrokenSession:
-    """Sessione che simula un database temporaneamente irraggiungibile."""
+    """Sessione che simula un errore di rete verso il database."""
 
     async def scalar(self, statement: object) -> object:
-        raise SQLAlchemyError("database non raggiungibile")
+        raise OSError("database non raggiungibile")
 
 
 class _RegistrationSession:
@@ -70,6 +69,9 @@ class SetupModeTests(unittest.TestCase):
                 body = response.json()
                 self.assertEqual(body["app_mode"], "single_user")
                 self.assertIs(body["setup_required"], True)
+                status_response = TestClient(app).get("/api/setup/status")
+                self.assertEqual(status_response.status_code, 200)
+                self.assertIs(status_response.json()["database"], False)
             finally:
                 app.dependency_overrides.clear()
 

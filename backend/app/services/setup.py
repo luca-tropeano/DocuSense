@@ -13,7 +13,6 @@ from pathlib import Path
 
 import httpx
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -37,7 +36,9 @@ async def check_database(db: AsyncSession) -> bool:
     try:
         await db.scalar(text("SELECT 1"))
         return True
-    except SQLAlchemyError:
+    except Exception:
+        # Un errore di rete o del driver viene riportato come database non
+        # pronto, senza esporre dettagli della connessione al frontend.
         return False
 
 
