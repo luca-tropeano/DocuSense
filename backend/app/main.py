@@ -1,10 +1,13 @@
 import asyncio
 import logging
 from contextlib import asynccontextmanager, suppress
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import settings
 from app.database import AsyncSessionLocal, init_db
@@ -119,11 +122,6 @@ for router in (
     app.include_router(router, prefix="/api")
 
 
-@app.get("/", tags=["info"])
-async def root() -> dict[str, str]:
-    return {"name": "DocuSense API", "docs": "/docs"}
-
-
 @app.get("/api/health", tags=["info"])
 async def health() -> dict[str, str | bool]:
     return {"status": "ok", "ollama": await is_ready()}
@@ -137,3 +135,49 @@ async def public_config() -> dict[str, str | bool]:
         "preview_enabled": settings.preview_enabled,
         "keep_original": settings.keep_original,
     }
+
+
+class SPAStaticFiles(StaticFiles):
+    """StaticFiles con fallback a index.html per i router lato client."""
+
+    async def _fallback(self, path: str, scope: dict) -> object:
+        candidates = [f"{path}.html", "index.html"] if path else ["index.html"]
+        for candidate in candidates:
+            try:
+                response = await super().get_response(candidate, scope)
+            except StarletteHTTPException:
+                continue
+            if getattr(response, "status_code", 200) != 404:
+                response.status_code = 200
+                return response
+        raise StarletteHTTPException(status_code=404)
+
+    async def get_response(self, path: str, scope: dict) -> object:
+        try:
+            response = await super().get_response(path, scope)
+        except StarletteHTTPException as exc:
+            if exc.status_code == 404 and not path.startswith("api/"):
+                return await self._fallback(path, scope)
+            raise
+        # StaticFiles con html=True restituisce 404.html con status 404 invece
+        # di sollevare: in quel caso proviamo la pagina esportata o index.html.
+        if getattr(response, "status_code", 200) == 404 and not path.startswith("api/"):
+            return await self._fallback(path, scope)
+        return response
+
+
+def mount_desktop(app: FastAPI, directory: str) -> bool:
+    """Monta il frontend statico sullo stesso origin, se la cartella esiste."""
+    path = Path(directory)
+    if not directory or not path.is_dir():
+        return False
+    # Va dopo tutte le API: un mount su "/" altrimenti intercetterebbe /api/*.
+    app.mount("/", SPAStaticFiles(directory=path, html=True), name="desktop")
+    return True
+
+
+if not mount_desktop(app, settings.desktop_static_dir):
+
+    @app.get("/", tags=["info"])
+    async def root() -> dict[str, str]:
+        return {"name": "DocuSense API", "docs": "/docs"}

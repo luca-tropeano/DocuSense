@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     top_k: int = 6
     max_upload_mb: int = 50
     upload_dir: str = "/app/uploads"
+    # Desktop: se impostato, il backend serve anche il frontend esportato in
+    # statico, mantenendo API e UI sullo stesso origin loopback.
+    desktop_static_dir: str = ""
 
     # Privacy by design. In "anon" nessun dato identificabile viene scritto su
     # DB/log o inviato a Ollama: se la sanificazione non riesce, si blocca.

@@ -7,6 +7,13 @@ venv/
 node_modules/
 .next/
 out/
+out-desktop/
+desktop/.env
+desktop/.venv/
+desktop/build/
+desktop/dist/
+desktop/release/
+desktop/src-tauri/target/
 *.tsbuildinfo
 dist/
 uploads/

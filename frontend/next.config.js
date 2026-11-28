@@ -4,4 +4,8 @@ const nextConfig = {
   reactStrictMode: true,
 };
 
-module.exports = nextConfig;
+// La build desktop usa configurazione statica e API same-origin.
+module.exports =
+  process.env.DOCUSENSE_DESKTOP_BUILD === "1"
+    ? require("./next.config.desktop.js")
+    : nextConfig;

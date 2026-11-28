@@ -1,0 +1,17 @@
+[package]
+name = "docusense-desktop"
+version = "0.1.0"
+description = "DocuSense Desktop — stack locale con sidecar"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[features]
+# Necessario per caricare il frontend impacchettato invece del dev server.
+custom-protocol = ["tauri/custom-protocol"]
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking"] }
