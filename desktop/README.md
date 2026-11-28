@@ -114,8 +114,8 @@ desktop/release/
   DocuSense Desktop.exe
   .env                  <- generato localmente, mai distribuito
   backend/
-    backend-server/
-      backend-server.exe
+    backend-server.exe
+    _internal/
   frontend/
     out-desktop/
 ```
