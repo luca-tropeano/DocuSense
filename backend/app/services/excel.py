@@ -1,10 +1,13 @@
 """Analisi deterministica e anteprima dei fogli Excel."""
 
+import io
 import math
 import re
 from pathlib import Path
 
 from openpyxl import load_workbook
+
+from app.services.secure_storage import read_source
 
 
 def _clean(value: object) -> str:
@@ -15,9 +18,9 @@ def _tokens(text: str) -> list[str]:
     return [token for token in re.findall(r"[a-z0-9_]+", text.lower()) if len(token) > 2]
 
 
-def analyze_workbook(path: Path, question: str) -> dict | None:
+def analyze_workbook(source: Path | bytes, question: str) -> dict | None:
     """Risponde a domande numeriche semplici; restituisce None se non è sicuro."""
-    workbook = load_workbook(str(path), data_only=True, read_only=True)
+    workbook = load_workbook(io.BytesIO(read_source(source)), data_only=True, read_only=True)
     question_tokens = set(_tokens(question))
     lowered = question.lower()
 
@@ -98,8 +101,10 @@ def analyze_workbook(path: Path, question: str) -> dict | None:
     return None
 
 
-def preview_workbook(path: Path, max_rows: int = 30, max_cols: int = 12) -> str:
-    workbook = load_workbook(str(path), data_only=True, read_only=True)
+def preview_workbook(
+    source: Path | bytes, max_rows: int = 30, max_cols: int = 12
+) -> str:
+    workbook = load_workbook(io.BytesIO(read_source(source)), data_only=True, read_only=True)
     sections: list[str] = []
     try:
         for sheet in workbook.worksheets:

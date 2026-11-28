@@ -25,6 +25,7 @@ from app.services.privacy import (
     sanitize_optional,
     sanitize_or_raise,
 )
+from app.services.secure_storage import read_source
 from app.services.security import scan_segments
 from app.services.summary import summarize_and_tag
 
@@ -48,14 +49,12 @@ def sanitize_anonymous_segments(segments: list[Segment]) -> list[Segment]:
     ]
 
 
-def _fingerprint(path: Path, payload: dict, security_reviewed: bool) -> str:
+def _fingerprint(source: Path | bytes, payload: dict, security_reviewed: bool) -> str:
     """Identifica in modo deterministico l'esito di un'indicizzazione."""
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(block)
+    data = read_source(source)
+    digest = hashlib.sha256(data)
     descriptor = {
-        "file_size": path.stat().st_size,
+        "file_size": len(data),
         "chunk_size": settings.chunk_size,
         "chunk_overlap": settings.chunk_overlap,
         "chunking_version": settings.rag_chunking_version,

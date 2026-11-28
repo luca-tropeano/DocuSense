@@ -304,10 +304,10 @@ export default function DashboardPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-2xl font-semibold tracking-tight text-slate-900">
-            Panoramica
+            La tua area di studio
           </h2>
           <p className="mt-1 text-sm text-slate-500">
-            Gestisci progetti, documenti, versioni e stato di indicizzazione.
+            Organizza appunti e dispense per materia, ripassa e fai domande con citazioni ai tuoi materiali.
           </p>
         </div>
         <button
@@ -321,14 +321,14 @@ export default function DashboardPage() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Documenti" value={documents.length} icon={FolderOpen} hint="Versioni correnti" />
-        <StatCard label="Chunk indicizzati" value={chunkCount} icon={Layers3} hint="Frammenti ricercabili" tone="slate" />
-        <StatCard label="Pronti" value={readyCount} icon={CheckCircle2} hint="Documenti utilizzabili" tone="emerald" />
+        <StatCard label="Appunti" value={documents.length} icon={FolderOpen} hint="Versioni correnti" />
+        <StatCard label="Brani cercabili" value={chunkCount} icon={Layers3} hint="Paragrafi e pagine indicizzati" tone="slate" />
+        <StatCard label="Pronti" value={readyCount} icon={CheckCircle2} hint="Appunti utilizzabili" tone="emerald" />
         <StatCard
-          label={reviewCount ? "Da verificare" : "Falliti"}
+          label={reviewCount ? "Da verificare" : "Da controllare"}
           value={reviewCount || failedCount}
           icon={reviewCount ? ShieldAlert : AlertTriangle}
-          hint={reviewCount ? "Rilevamenti di sicurezza" : "Documenti da ricontrollare"}
+          hint={reviewCount ? "Rilevamenti di sicurezza" : "Appunti da ricontrollare"}
           tone={reviewCount ? "amber" : "red"}
         />
       </div>
@@ -336,29 +336,29 @@ export default function DashboardPage() {
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
         <div className="mb-4 flex items-center gap-2">
           <UploadCloud size={19} className="text-brand-600" />
-          <h3 className="text-base font-semibold text-slate-900">Carica documenti</h3>
+          <h3 className="text-base font-semibold text-slate-900">Carica appunti e dispense</h3>
         </div>
 
         <div className="mb-4 grid gap-3 sm:grid-cols-2">
           <label className="block text-sm sm:col-span-2">
             <span className="mb-1 block font-medium text-slate-700">
-              Focus per il riassunto mirato <span className="font-normal text-slate-400">(facoltativo)</span>
+              Su cosa vuoi concentrarti? <span className="font-normal text-slate-400">(facoltativo)</span>
             </span>
             <input
               value={focus}
               onChange={(event) => setFocus(event.target.value)}
-              placeholder="Es. termini di pagamento, scadenze, responsabilità"
+              placeholder="Es. teorema di Pitagora, date della Rivoluzione francese, formula dell’area"
               className="input-field"
             />
           </label>
           <label className="block text-sm">
-            <span className="mb-1 block font-medium text-slate-700">Progetto di destinazione</span>
+            <span className="mb-1 block font-medium text-slate-700">Materia / corso</span>
             <select
               value={selectedProject}
               onChange={(event) => setSelectedProject(event.target.value)}
               className="input-field"
             >
-              <option value="">Nessun progetto</option>
+              <option value="">Nessuna materia</option>
               {projects.map((project) => (
                 <option key={project.id} value={project.id}>
                   {project.name}
@@ -368,11 +368,11 @@ export default function DashboardPage() {
           </label>
           <div className="flex items-end gap-2">
             <label className="block flex-1 text-sm">
-              <span className="mb-1 block font-medium text-slate-700">Nuovo progetto</span>
+              <span className="mb-1 block font-medium text-slate-700">Nuova materia</span>
               <input
                 value={newProjectName}
                 onChange={(event) => setNewProjectName(event.target.value)}
-                placeholder="Es. Documentazione SO"
+                placeholder="Es. Biologia — Fotosintesi"
                 className="input-field"
               />
             </label>
@@ -383,7 +383,7 @@ export default function DashboardPage() {
               className="btn-ghost whitespace-nowrap"
             >
               <FolderKanban size={16} />
-              Crea
+              Crea materia
             </button>
           </div>
         </div>
@@ -414,13 +414,13 @@ export default function DashboardPage() {
             <>
               <Spinner size={30} />
               <p className="mt-3 text-sm font-medium text-slate-700">
-                Caricamento e analisi in corso…
+                Caricamento e preparazione in corso…
               </p>
             </>
           ) : activeJob && activeJob.status !== "done" && activeJob.status !== "failed" ? (
             <div className="w-full max-w-md">
               <p className="text-sm font-medium text-slate-700">
-                {activeJob.message || "Elaborazione in corso…"}
+                {activeJob.message || "Preparazione in corso…"}
               </p>
               <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-200">
                 <div
@@ -429,7 +429,7 @@ export default function DashboardPage() {
                 />
               </div>
               <p className="mt-1 text-xs text-slate-500" aria-live="polite">
-                {activeJob.progress}% · elaborazione in corso
+                {activeJob.progress}% · preparazione in corso
               </p>
             </div>
           ) : (
@@ -438,10 +438,10 @@ export default function DashboardPage() {
                 <UploadCloud size={24} />
               </span>
               <p className="mt-3 text-sm font-medium text-slate-800">
-                Trascina qui un file o <span className="text-brand-600">sfoglia</span>
+                Trascina qui i tuoi appunti o <span className="text-brand-600">sfoglia</span>
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                PDF, Word (.docx), Excel (.xlsx) o testo (.txt) · max 50 MB
+                PDF, Word (.docx), Excel (.xlsx), TXT o dispense scansionate · max 50 MB
               </p>
             </>
           )}
@@ -470,10 +470,10 @@ export default function DashboardPage() {
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-card">
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 sm:px-6">
           <div>
-            <h3 className="text-base font-semibold text-slate-900">I tuoi documenti</h3>
+            <h3 className="text-base font-semibold text-slate-900">I tuoi appunti</h3>
             <p className="mt-0.5 text-xs text-slate-500">
               {documents.length}{" "}
-              {documents.length === 1 ? "documento presente" : "documenti presenti"}
+              {documents.length === 1 ? "appunto presente" : "appunti presenti"}
               {needsPolling && " · aggiornamento automatico attivo"}
             </p>
           </div>
@@ -483,7 +483,7 @@ export default function DashboardPage() {
 
         {loading ? (
           <div className="flex items-center justify-center py-16">
-            <Spinner label="Caricamento documenti…" />
+            <Spinner label="Caricamento appunti…" />
           </div>
         ) : documents.length === 0 && !loadError ? (
           <div className="flex flex-col items-center px-6 py-16 text-center">
@@ -491,10 +491,10 @@ export default function DashboardPage() {
               <FolderOpen size={26} />
             </span>
             <h4 className="mt-4 text-base font-semibold text-slate-800">
-              Nessun documento caricato
+              Nessun appunto caricato
             </h4>
             <p className="mt-1 max-w-sm text-sm text-slate-500">
-              Carica un PDF, Word, Excel o TXT per iniziare a cercare e fare domande.
+              Carica una dispensa, un libro o i tuoi appunti per iniziare a fare domande e ripassare.
             </p>
             <button
               type="button"
@@ -502,10 +502,10 @@ export default function DashboardPage() {
               className="btn-primary mt-5"
             >
               <UploadCloud size={16} />
-              Carica il primo documento
+              Carica il primo appunto
             </button>
             <p className="mt-4 text-xs text-slate-400">
-              1. Carica il file · 2. Attendi l’indicizzazione · 3. Fai una domanda in Chat
+              1. Carica il file · 2. Attendi la preparazione · 3. Fai una domanda in Chat
             </p>
           </div>
         ) : (
@@ -513,14 +513,14 @@ export default function DashboardPage() {
             <table className="min-w-full divide-y divide-slate-200 text-sm">
               <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
-                  <th className="px-5 py-3 sm:px-6">Documento</th>
-                  <th className="px-4 py-3">Progetto</th>
+                  <th className="px-5 py-3 sm:px-6">Appunto</th>
+                  <th className="px-4 py-3">Materia</th>
                   <th className="px-4 py-3">Tipo</th>
                   <th className="px-4 py-3">Stato</th>
                   <th className="px-4 py-3">Versione</th>
                   <th className="px-4 py-3">Dimensione</th>
                   <th className="px-4 py-3">Pagine</th>
-                  <th className="px-4 py-3">Chunk</th>
+                  <th className="px-4 py-3">Brani</th>
                   <th className="px-4 py-3 text-right">Azioni</th>
                 </tr>
               </thead>
@@ -546,7 +546,7 @@ export default function DashboardPage() {
                           )}
                           {doc.summary_focus && (
                             <p className="text-[11px] text-brand-600">
-                              Focus: {doc.summary_focus}
+                              Obiettivo: {doc.summary_focus}
                             </p>
                           )}
                           {doc.tags && doc.tags.length > 0 && (
@@ -610,7 +610,7 @@ export default function DashboardPage() {
                           type="button"
                           onClick={() => setPreviewDoc(doc)}
                           aria-label={`Anteprima e chat di ${doc.filename}`}
-                          title="Anteprima e chat AI"
+                          title="Leggi e chiedi a questo appunto"
                           className="rounded-lg p-2 text-slate-400 transition hover:bg-brand-50 hover:text-brand-700"
                         >
                           <Eye size={17} />
@@ -630,7 +630,7 @@ export default function DashboardPage() {
                           onClick={() => void showVersions(doc)}
                           disabled={busyId === doc.id}
                           aria-label={`Cronologia di ${doc.filename}`}
-                          title="Cronologia versioni"
+                          title="Versioni precedenti"
                           className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50"
                         >
                           <History size={17} />
@@ -639,7 +639,7 @@ export default function DashboardPage() {
                           type="button"
                           onClick={() => setAclDoc(doc)}
                           aria-label={`Permessi di ${doc.filename}`}
-                          title="Permessi di accesso"
+                          title="Condividi con la classe"
                           className="rounded-lg p-2 text-slate-400 transition hover:bg-brand-50 hover:text-brand-700"
                         >
                           <Users size={16} />
@@ -649,7 +649,7 @@ export default function DashboardPage() {
                           onClick={() => void handleDelete(doc)}
                           disabled={busyId === doc.id}
                           aria-label={`Elimina ${doc.filename}`}
-                          title="Elimina documento"
+                          title="Elimina appunto"
                           className="rounded-lg p-2 text-slate-400 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
                         >
                           <Trash2 size={17} />
@@ -669,7 +669,7 @@ export default function DashboardPage() {
           <div className="mb-4 flex items-center justify-between gap-3">
             <div>
               <h3 className="text-base font-semibold text-slate-900">
-                Cronologia di {versionsDoc.filename}
+                Versioni di {versionsDoc.filename}
               </h3>
               <p className="mt-0.5 text-xs text-slate-500">
                 {versions.length} versioni disponibili

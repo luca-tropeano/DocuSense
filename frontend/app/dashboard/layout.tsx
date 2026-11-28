@@ -23,16 +23,16 @@ import Spinner from "@/components/Spinner";
 import { useAuth } from "@/lib/auth";
 
 const navItems = [
-  { href: "/dashboard", label: "Documenti", icon: LayoutDashboard, group: "main" },
-  { href: "/dashboard/chat", label: "Chat", icon: MessageSquareText, group: "main" },
-  { href: "/dashboard/search", label: "Ricerca", icon: Search, group: "main" },
-  { href: "/dashboard/projects", label: "Progetti", icon: FolderKanban, group: "more" },
-  { href: "/dashboard/tools", label: "Strumenti AI", icon: Sparkles, group: "more" },
-  { href: "/dashboard/security", label: "Sicurezza", icon: ShieldCheck, group: "more" },
-  { href: "/dashboard/audit", label: "Audit log", icon: History, group: "more" },
-  { href: "/dashboard/eval", label: "Qualità RAG", icon: Target, group: "more" },
-  { href: "/dashboard/engineering", label: "Engineering", icon: Network, group: "more" },
-  { href: "/dashboard/profile", label: "Profilo e accesso", icon: UserRound, group: "more" },
+  { href: "/dashboard", label: "I miei appunti", icon: LayoutDashboard, group: "main" },
+  { href: "/dashboard/chat", label: "Chat di studio", icon: MessageSquareText, group: "main" },
+  { href: "/dashboard/search", label: "Cerca negli appunti", icon: Search, group: "main" },
+  { href: "/dashboard/projects", label: "Materie", icon: FolderKanban, group: "more" },
+  { href: "/dashboard/tools", label: "Strumenti di studio", icon: Sparkles, group: "more" },
+  { href: "/dashboard/profile", label: "Profilo", icon: UserRound, group: "more" },
+  { href: "/dashboard/security", label: "Sicurezza", icon: ShieldCheck, group: "more", adminOnly: true },
+  { href: "/dashboard/audit", label: "Audit log", icon: History, group: "more", adminOnly: true },
+  { href: "/dashboard/eval", label: "Qualità RAG", icon: Target, group: "more", adminOnly: true },
+  { href: "/dashboard/engineering", label: "Engineering", icon: Network, group: "more", adminOnly: true },
   {
     href: "/dashboard/admin",
     label: "Utenti",
@@ -43,17 +43,17 @@ const navItems = [
 ] as const;
 
 function pageTitle(pathname: string): string {
-  if (pathname.startsWith("/dashboard/chat")) return "Chat";
-  if (pathname.startsWith("/dashboard/search")) return "Ricerca";
-  if (pathname.startsWith("/dashboard/projects")) return "Progetti condivisi";
-  if (pathname.startsWith("/dashboard/tools")) return "Strumenti AI";
+  if (pathname.startsWith("/dashboard/chat")) return "Chat di studio";
+  if (pathname.startsWith("/dashboard/search")) return "Cerca negli appunti";
+  if (pathname.startsWith("/dashboard/projects")) return "Materie e gruppi di studio";
+  if (pathname.startsWith("/dashboard/tools")) return "Strumenti di studio";
   if (pathname.startsWith("/dashboard/security")) return "Sicurezza documenti";
   if (pathname.startsWith("/dashboard/audit")) return "Audit log";
   if (pathname.startsWith("/dashboard/eval")) return "Qualità RAG";
   if (pathname.startsWith("/dashboard/engineering")) return "Engineering Edition";
-  if (pathname.startsWith("/dashboard/profile")) return "Profilo e accesso";
+  if (pathname.startsWith("/dashboard/profile")) return "Profilo";
   if (pathname.startsWith("/dashboard/admin")) return "Gestione utenti";
-  return "Panoramica";
+  return "La tua area di studio";
 }
 
 export default function DashboardLayout({
@@ -137,11 +137,11 @@ export default function DashboardLayout({
 
       <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-6">
         <p className="mb-3 px-3 text-[11px] font-semibold uppercase tracking-widest text-slate-500">
-          Principale
+          Studio
         </p>
         {renderNavItems("main")}
         <p className="mb-3 mt-7 px-3 text-[11px] font-semibold uppercase tracking-widest text-slate-500">
-          Altro
+          Organizzazione
         </p>
         {renderNavItems("more")}
       </nav>

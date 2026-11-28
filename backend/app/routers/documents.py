@@ -3,6 +3,7 @@ import shutil
 import subprocess
 import uuid
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import (
     APIRouter,
@@ -14,7 +15,7 @@ from fastapi import (
     UploadFile,
     status,
 )
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -51,6 +52,12 @@ from app.services.privacy import (
 )
 from app.services.jobs import enqueue_job
 from app.services.preview import render_page, render_to_pdf
+from app.services.secure_storage import (
+    StorageEncryptionError,
+    read_decrypted,
+    validate_storage_key,
+    write_encrypted,
+)
 
 router = APIRouter(prefix="/documents", tags=["documenti"])
 
@@ -60,6 +67,20 @@ MEDIA_TYPES = {
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "txt": "text/plain; charset=utf-8",
 }
+
+
+def _read_file_or_503(path: Path) -> bytes:
+    try:
+        return read_decrypted(path)
+    except StorageEncryptionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+
+
+def _download_name(document: Document, converted_pdf: bool = False) -> str:
+    name = document.filename.replace("\\", "/").rsplit("/", 1)[-1]
+    if converted_pdf:
+        name = f"{Path(name).stem}.pdf" if name else "documento.pdf"
+    return name
 
 
 async def document_out(
@@ -120,6 +141,14 @@ async def upload_document(
     if project_id is not None:
         await get_accessible_project(db, project_id, current_user)
 
+    # In non anon l'originale può essere salvato solo cifrato: senza chiave
+    # valida il caricamento viene bloccato invece di scrivere chiari su disco.
+    if not settings.privacy_anon:
+        try:
+            validate_storage_key()
+        except StorageEncryptionError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from None
+
     # In anon il nome file e il focus sono sanificati PRIMA di qualsiasi
     # scrittura su DB, audit o job. Se non è possibile, si blocca tutto.
     try:
@@ -169,7 +198,13 @@ async def upload_document(
         else Path(settings.upload_dir) / f"{document.id}.{extension}"
     )
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_bytes(content)
+    try:
+        if settings.privacy_anon:
+            destination.write_bytes(content)
+        else:
+            write_encrypted(destination, content)
+    except StorageEncryptionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
     document.stored_path = str(destination)
 
     record_audit(
@@ -367,7 +402,7 @@ async def get_document_file(
     request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-) -> FileResponse:
+) -> Response:
     """Restituisce il file originale per l'anteprima delle citazioni."""
     if not settings.preview_enabled:
         raise HTTPException(status_code=403, detail="Anteprima disabilitata")
@@ -385,9 +420,14 @@ async def get_document_file(
     path = Path(document.stored_path)
     if not path.is_file():
         raise HTTPException(status_code=404, detail="File non disponibile")
-    return FileResponse(
-        path,
+    return Response(
+        content=_read_file_or_503(path),
         media_type=MEDIA_TYPES.get(document.file_type, "application/octet-stream"),
+        headers={
+            "Content-Disposition": (
+                f"attachment; filename*=UTF-8''{quote(_download_name(document), safe='')}"
+            )
+        },
     )
 
 
@@ -397,7 +437,7 @@ async def document_render(
     request: Request,
     current_user: User = Depends(get_current_user_from_query),
     db: AsyncSession = Depends(get_db),
-) -> FileResponse:
+) -> Response:
     """Restituisce il documento da mostrare: PDF/TXT originali, DOCX/XLSX in PDF."""
     if not settings.preview_enabled:
         raise HTTPException(status_code=403, detail="Anteprima disabilitata")
@@ -409,14 +449,21 @@ async def document_render(
     header_format = "pdf"
     if document.file_type in {"docx", "xlsx"}:
         try:
-            source = await render_to_pdf(source, document.id)
-        except (RuntimeError, FileNotFoundError, subprocess.TimeoutExpired) as exc:
+            content = await render_to_pdf(source, document.id)
+        except (
+            RuntimeError,
+            FileNotFoundError,
+            StorageEncryptionError,
+            subprocess.TimeoutExpired,
+        ) as exc:
             raise HTTPException(
                 status_code=503,
                 detail="Anteprima non disponibile per questo formato.",
             ) from exc
-    elif document.file_type == "txt":
-        header_format = "text"
+    else:
+        content = _read_file_or_503(source)
+        if document.file_type == "txt":
+            header_format = "text"
 
     record_audit(
         db,
@@ -433,11 +480,16 @@ async def document_render(
         if header_format == "text"
         else "application/pdf"
     )
-    return FileResponse(
-        source,
+    preview_name = _download_name(document, document.file_type in {"docx", "xlsx"})
+    return Response(
+        content=content,
         media_type=media_type,
-        content_disposition_type="inline",
-        headers={"X-Preview-Format": header_format},
+        headers={
+            "X-Preview-Format": header_format,
+            "Content-Disposition": (
+                f"inline; filename*=UTF-8''{quote(preview_name, safe='')}"
+            ),
+        },
     )
 
 
@@ -457,17 +509,26 @@ async def document_page(
         raise HTTPException(status_code=404, detail="Il testo non ha pagine renderizzate")
 
     source = Path(document.stored_path)
+    if not source.is_file():
+        raise HTTPException(status_code=404, detail="File non disponibile")
     if document.file_type in {"docx", "xlsx"}:
         try:
-            source = await render_to_pdf(source, document.id)
-        except (RuntimeError, FileNotFoundError, subprocess.TimeoutExpired) as exc:
+            data = await render_to_pdf(source, document.id)
+        except (
+            RuntimeError,
+            FileNotFoundError,
+            StorageEncryptionError,
+            subprocess.TimeoutExpired,
+        ) as exc:
             raise HTTPException(
                 status_code=503,
                 detail="Anteprima non disponibile per questo formato.",
             ) from exc
+    else:
+        data = _read_file_or_503(source)
 
     try:
-        image = await asyncio.to_thread(render_page, source, document.id, page_number)
+        image = await asyncio.to_thread(render_page, data, page_number)
     except (IndexError, FileNotFoundError) as exc:
         raise HTTPException(status_code=404, detail="Pagina non disponibile") from exc
 

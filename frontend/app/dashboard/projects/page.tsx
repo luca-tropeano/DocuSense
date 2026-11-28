@@ -40,7 +40,7 @@ export default function ProjectsPage() {
     try {
       setMembers(await api.projects.members(projectId));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Membri non disponibili.");
+      setError(err instanceof Error ? err.message : "Compagni non disponibili.");
     }
   }, []);
 
@@ -121,9 +121,9 @@ export default function ProjectsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-semibold tracking-tight text-slate-900">Progetti condivisi</h2>
+        <h2 className="text-2xl font-semibold tracking-tight text-slate-900">Materie e gruppi di studio</h2>
         <p className="mt-1 text-sm text-slate-500">
-          Organizza i documenti in workspace e condividili con altri utenti.
+          Organizza gli appunti per materia e condividili con la classe o i compagni.
         </p>
       </div>
 
@@ -134,12 +134,12 @@ export default function ProjectsPage() {
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card">
           <h3 className="mb-4 flex items-center gap-2 text-base font-semibold text-slate-900">
             <FolderKanban size={18} className="text-brand-600" />
-            I tuoi progetti
+            Le tue materie
           </h3>
           {loading ? (
-            <Spinner label="Caricamento progetti…" />
+            <Spinner label="Caricamento materie…" />
           ) : projects.length === 0 ? (
-            <p className="text-sm text-slate-500">Nessun progetto creato.</p>
+            <p className="text-sm text-slate-500">Nessuna materia creata.</p>
           ) : (
             <div className="space-y-2">
               {projects.map((project) => (
@@ -155,7 +155,7 @@ export default function ProjectsPage() {
                 >
                   <p className="truncate text-sm font-semibold text-slate-800">{project.name}</p>
                   <p className="mt-0.5 text-xs text-slate-500">
-                    {project.document_count} documenti · {project.member_count} membri
+                    {project.document_count} appunti · {project.member_count} persone
                   </p>
                 </button>
               ))}
@@ -163,11 +163,11 @@ export default function ProjectsPage() {
           )}
 
           <form onSubmit={(event) => void createProject(event)} className="mt-5 space-y-2 border-t border-slate-100 pt-4">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Nuovo progetto</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Nuova materia</p>
             <input
               value={name}
               onChange={(event) => setName(event.target.value)}
-              placeholder="Nome progetto"
+              placeholder="Es. Matematica — Analisi 1"
               className="input-field"
             />
             <input
@@ -178,7 +178,7 @@ export default function ProjectsPage() {
             />
             <button type="submit" disabled={busy || !name.trim()} className="btn-primary w-full">
               <Plus size={16} />
-              Crea progetto
+              Crea materia
             </button>
           </form>
         </section>
@@ -187,7 +187,7 @@ export default function ProjectsPage() {
           {!selected ? (
             <div className="flex h-full min-h-64 flex-col items-center justify-center text-center">
               <Users size={28} className="text-slate-300" />
-              <p className="mt-3 text-sm text-slate-500">Seleziona un progetto per gestire i membri.</p>
+              <p className="mt-3 text-sm text-slate-500">Seleziona una materia per invitare i compagni.</p>
             </div>
           ) : (
             <>
@@ -195,7 +195,7 @@ export default function ProjectsPage() {
                 <div>
                   <h3 className="text-lg font-semibold text-slate-900">{selected.name}</h3>
                   <p className="mt-0.5 text-xs text-slate-500">
-                    Creato il {formatDate(selected.created_at)} · {selected.document_count} documenti
+                    Creato il {formatDate(selected.created_at)} · {selected.document_count} appunti
                   </p>
                   {selected.description && (
                     <p className="mt-2 text-sm text-slate-600">{selected.description}</p>
@@ -203,12 +203,12 @@ export default function ProjectsPage() {
                 </div>
                 <button type="button" onClick={() => void removeProject()} disabled={busy} className="btn-ghost text-red-600">
                   <Trash2 size={16} />
-                  Elimina progetto
+                  Elimina materia
                 </button>
               </div>
 
               <div className="mt-5">
-                <h4 className="mb-3 text-sm font-semibold text-slate-800">Membri</h4>
+                <h4 className="mb-3 text-sm font-semibold text-slate-800">Compagni di studio</h4>
                 <div className="space-y-2">
                   {members.map((member) => (
                     <div
@@ -222,7 +222,7 @@ export default function ProjectsPage() {
                         <p className="truncate text-xs text-slate-500">{member.email}</p>
                       </div>
                       <span className="rounded-md bg-slate-100 px-2 py-1 text-[11px] font-semibold uppercase text-slate-600">
-                        {member.role === "owner" ? "Proprietario" : "Membro"}
+                        {member.role === "owner" ? "Responsabile" : "Compagno"}
                       </span>
                       {member.role !== "owner" && (
                         <button
@@ -245,12 +245,12 @@ export default function ProjectsPage() {
                       type="email"
                       value={email}
                       onChange={(event) => setEmail(event.target.value)}
-                      placeholder="Email dell'utente da invitare"
+                      placeholder="Email del compagno da invitare"
                       className="input-field flex-1"
                     />
                     <button type="submit" disabled={busy || !email.trim()} className="btn-primary">
                       <Plus size={16} />
-                      Aggiungi membro
+                      Invita compagno
                     </button>
                   </form>
                 )}

@@ -193,7 +193,7 @@ export default function DocumentChatPanel({
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = preview?.filename ?? "documento";
+      link.download = preview?.filename ?? "appunto";
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
     } catch (err) {
@@ -214,7 +214,7 @@ export default function DocumentChatPanel({
               : previewUnavailable
                 ? "Anteprima non disponibile"
                 : renderFormat === "pdf"
-                  ? "Documento renderizzato"
+                  ? "Appunto renderizzato"
                   : "Testo originale"}
             {preview?.page_count ? ` · ${preview.page_count} pagine` : ""}
           </p>
@@ -290,7 +290,7 @@ export default function DocumentChatPanel({
                 {/* eslint-disable-next-line @next/next/no-img-element -- pagine PDF renderizzate dal backend, dimensioni dinamiche */}
                 <img
                   src={api.documents.pageUrl(documentId, page)}
-                  alt={`Pagina ${page} di ${preview?.filename ?? "documento"}`}
+                  alt={`Pagina ${page} di ${preview?.filename ?? "appunto"}`}
                   loading="lazy"
                   className="mx-auto w-full rounded border border-slate-200"
                 />
@@ -326,16 +326,16 @@ export default function DocumentChatPanel({
       <div className="flex items-center gap-2 border-b border-slate-200 px-4 py-3">
         <Sparkles size={16} className="text-brand-600" />
         <div className="min-w-0">
-          <p className="text-sm font-semibold text-slate-800">Chiedi a questo file</p>
+          <p className="text-sm font-semibold text-slate-800">Chiedi a questi appunti</p>
           <p className="text-[11px] text-slate-400">
-            Le risposte usano solo questo documento
+            Le risposte usano solo questo appunto
           </p>
         </div>
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-slate-50/40 p-4">
         {messages.length === 0 && !loading ? (
           <p className="py-6 text-center text-sm text-slate-500">
-            Domanda esempio: “Quali sono i punti principali di questo file?”
+            Domanda esempio: “Spiegami i concetti principali di questo appunto”
           </p>
         ) : null}
         {messages.map((message) =>
@@ -388,7 +388,7 @@ export default function DocumentChatPanel({
                 void send();
               }
             }}
-            placeholder="Scrivi una domanda sul documento…"
+            placeholder="Scrivi una domanda sull’appunto…"
             disabled={sending || !session}
             className="input-field max-h-32 min-h-[40px] flex-1 resize-none py-2 text-sm"
           />

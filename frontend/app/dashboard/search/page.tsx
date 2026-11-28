@@ -136,10 +136,10 @@ export default function SearchPage() {
     <div className="space-y-6">
       <div>
         <h2 className="text-2xl font-semibold tracking-tight text-slate-900">
-          Ricerca semantica
+          Cerca negli appunti
         </h2>
         <p className="mt-1 text-sm text-slate-500">
-          Trova i passaggi più rilevanti nei tuoi documenti, anche se non usi le
+          Trova i passaggi più rilevanti nei tuoi materiali di studio, anche se non usi le
           parole esatte.
         </p>
       </div>
@@ -160,7 +160,7 @@ export default function SearchPage() {
               <input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Cerca nei documenti…"
+                placeholder="Cerca negli appunti…"
                 aria-label="Query di ricerca"
                 className="input-field py-3 pl-11"
               />
@@ -203,7 +203,7 @@ export default function SearchPage() {
             </div>
             <Filter size={16} className="ml-2 text-slate-400" />
             <label htmlFor="document-filter" className="text-xs font-medium text-slate-500">
-              Filtra per documento
+              Filtra per appunto
             </label>
             <select
               id="document-filter"
@@ -211,7 +211,7 @@ export default function SearchPage() {
               onChange={(event) => setDocumentId(event.target.value)}
               className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-100"
             >
-              <option value="">Tutti i documenti</option>
+              <option value="">Tutti gli appunti</option>
               {documents.map((doc) => (
                 <option key={doc.id} value={doc.id}>
                   {doc.filename}
@@ -222,7 +222,7 @@ export default function SearchPage() {
 
           <div className="grid gap-3 sm:grid-cols-3">
             <label className="text-xs font-medium text-slate-500">
-              Progetto
+              Materia
               <select
                 value={projectId}
                 onChange={(event) => setProjectId(event.target.value)}

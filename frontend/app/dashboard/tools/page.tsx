@@ -27,11 +27,11 @@ import type {
 type Tab = "compare" | "quiz" | "extract" | "excel" | "security";
 
 const tabs: { id: Tab; label: string; icon: typeof Braces }[] = [
-  { id: "compare", label: "Confronto", icon: GitCompareArrows },
+  { id: "compare", label: "Confronta appunti", icon: GitCompareArrows },
   { id: "quiz", label: "Quiz e flashcard", icon: ListChecks },
-  { id: "extract", label: "Estrazione strutturata", icon: Braces },
-  { id: "excel", label: "Analisi Excel", icon: Table2 },
-  { id: "security", label: "Sicurezza", icon: ShieldAlert },
+  { id: "extract", label: "Estrai dati e formule", icon: Braces },
+  { id: "excel", label: "Tabelle Excel", icon: Table2 },
+  { id: "security", label: "Controllo dati sensibili", icon: ShieldAlert },
 ];
 
 function downloadFile(content: string, filename: string, mime: string) {
@@ -134,7 +134,7 @@ function DocumentPicker({
             />
             <span className="min-w-0">
               <span className="block truncate font-medium text-slate-800">{doc.filename}</span>
-              <span className="text-xs text-slate-500">v{doc.version} · {doc.chunk_count} chunk</span>
+              <span className="text-xs text-slate-500">v{doc.version} · {doc.chunk_count} brani</span>
             </span>
           </label>
         );
@@ -176,7 +176,7 @@ export default function ToolsPage() {
       .list()
       .then(setDocuments)
       .catch((err: unknown) =>
-        setError(err instanceof Error ? err.message : "Documenti non disponibili."),
+        setError(err instanceof Error ? err.message : "Appunti non disponibili."),
       );
   }, []);
 
@@ -192,7 +192,7 @@ export default function ToolsPage() {
 
   async function runCompare() {
     if (compareIds.length < 2) {
-      setError("Seleziona almeno due documenti da confrontare.");
+      setError("Seleziona almeno due appunti da confrontare.");
       return;
     }
     setBusy("compare");
@@ -272,9 +272,9 @@ export default function ToolsPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-2xl font-semibold tracking-tight text-slate-900">Strumenti AI</h2>
+        <h2 className="text-2xl font-semibold tracking-tight text-slate-900">Strumenti di studio</h2>
         <p className="mt-1 text-sm text-slate-500">
-          Analisi avanzate basate solo sui documenti indicizzati.
+          Quiz, flashcard, confronto ed estrazione basati solo sui tuoi appunti.
         </p>
       </div>
 
@@ -301,7 +301,7 @@ export default function ToolsPage() {
       {tab === "compare" && (
         <div className="grid gap-6 lg:grid-cols-3">
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card">
-            <h3 className="mb-3 text-base font-semibold text-slate-900">Documenti da confrontare</h3>
+            <h3 className="mb-3 text-base font-semibold text-slate-900">Appunti da confrontare</h3>
             <DocumentPicker documents={documents} selected={compareIds} onChange={setCompareIds} max={4} />
             <input
               value={question}
@@ -315,7 +315,7 @@ export default function ToolsPage() {
           </section>
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card lg:col-span-2">
             {!compare ? (
-              <p className="text-sm text-slate-500">Seleziona i documenti e avvia il confronto.</p>
+              <p className="text-sm text-slate-500">Seleziona gli appunti e avvia il confronto.</p>
             ) : (
               <>
                 <p className="text-sm leading-relaxed text-slate-700">{compare.summary}</p>
@@ -525,7 +525,7 @@ export default function ToolsPage() {
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
           <h3 className="mb-4 text-base font-semibold text-slate-900">Document Security Scan</h3>
           {findings.length === 0 ? (
-            <p className="text-sm text-slate-500">Nessun rilevamento di sicurezza nei documenti disponibili.</p>
+            <p className="text-sm text-slate-500">Nessun rilevamento di sicurezza negli appunti disponibili.</p>
           ) : (
             <div className="space-y-2">
               {findings.map((finding) => (
@@ -541,7 +541,7 @@ export default function ToolsPage() {
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium text-slate-800">
-                      {finding.document_filename || "Documento"} · {finding.location}
+                      {finding.document_filename || "Appunto"} · {finding.location}
                     </p>
                     <p className="mt-0.5 text-xs text-slate-500">{finding.snippet}</p>
                   </div>

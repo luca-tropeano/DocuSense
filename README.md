@@ -4,6 +4,8 @@ Applicazione RAG (Retrieval-Augmented Generation) per analizzare documenti **PDF
 
 Oltre alla chat, DocuSense include workspace condivisi, versioning, OCR, analisi Excel, confronto documenti, quiz con verifica, estrazione strutturata con export e uno scanner di sicurezza che blocca l'indicizzazione di documenti con dati sensibili fino alla revisione.
 
+L'interfaccia è pensata anche per studenti delle scuole superiori e dell'università: si caricano dispense, libri e appunti, li si organizza per materia e si chiede al sistema di spiegare, riassumere o generare quiz, sempre con citazioni puntuali al materiale di studio.
+
 ## Stack
 
 | Livello | Tecnologia |
@@ -136,6 +138,7 @@ Le variabili principali sono in `.env`:
 | --- | --- | --- |
 | `DATABASE_URL` | `postgresql+asyncpg://...@db:5432/...` | Connessione async a PostgreSQL |
 | `JWT_SECRET` | valore di esempio | **Da cambiare in produzione** |
+| `STORAGE_ENCRYPTION_KEY` | vuoto | Chiave AES-256-GCM per gli originali in modalità non anonima: obbligatoria, almeno 16 caratteri casuali |
 | `OLLAMA_BASE_URL` | `http://ollama:11434` | Endpoint Ollama |
 | `OLLAMA_LLM_MODEL` | `llama3.2` | Modello di generazione |
 | `OLLAMA_EMBED_MODEL` | `nomic-embed-text` | Modello di embedding |
@@ -190,6 +193,15 @@ Il test `test_privacy.py` verifica la rimozione dei pattern noti, la sanificazio
 `test_privacy_adversarial.py` copre casi non banali: separatori insoliti e zero-width space, obfuscazioni `(at)`/`(dot)`, date di nascita riconosciute dal contesto, tabelle/intestazioni/piè di pagina DOCX, nomi di foglio e celle XLSX, testo OCR, payload inviati a Ollama e redaction inaffidabile (il documento viene bloccato). `test_staging_recovery.py` copre crash durante upload/OCR, job falliti o annullati, errore di sanificazione, fingerprint stabile dopo riavvio e cleanup periodico.
 
 La modalità anonima elimina gli identificativi rilevabili dai pattern implementati e dal modello NER italiano. Non costituisce una garanzia matematica assoluta contro identificativi non convenzionali non riconosciuti dal modello: per questo ogni output viene riverificato e, se resta un dato rilevabile, l'elaborazione si ferma invece di indicizzare parzialmente.
+
+## Cifratura degli originali (modalità non anonima)
+
+Fuori da `PRIVACY_MODE=anon` gli originali restano necessari per anteprime e rilettura, ma non vengono memorizzati in chiaro:
+
+- `STORAGE_ENCRYPTION_KEY` è obbligatoria: senza una chiave di almeno 16 caratteri il backend non si avvia e gli upload vengono rifiutati. Generarne una con `python -c "import secrets; print(secrets.token_urlsafe(48))"` e conservarla fuori dal volume dei dati.
+- Ogni file usa un salt casuale e AES-256-GCM con il nome file come *associated data*: non è possibile scambiare il cifrato di un documento con quello di un altro. I file già presenti in chiaro vengono cifrati all'avvio **in place**, senza cambiare i percorsi salvati nel database.
+- I parser (PDF, DOCX, XLSX, TXT) e l'analisi Excel ricevono i byte decrittati in memoria: non viene scritto nessun file plaintext temporaneo. Anche le anteprime PDF/PNG sono salvate cifrate; LibreOffice usa una cartella temporanea eliminata al termine della conversione.
+- `test_encrypted_storage.py` verifica roundtrip, salt casuale, manomissione, chiave errata o mancante, binding al nome file, migrazione dei file legacy e identità dei risultati di estrazione rispetto al chiaro. La logica RAG, i prompt e i modelli non cambiano.
 
 ## Deploy HTTPS con database remoto (Neon)
 

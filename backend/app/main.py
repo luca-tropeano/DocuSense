@@ -31,6 +31,7 @@ from app.services.accounts import ensure_anonymous_accounts
 from app.services.jobs import worker_loop
 from app.services.ollama import close_client, ensure_models, is_ready
 from app.services.privacy import cleanup_staging
+from app.services.secure_storage import migrate_legacy_originals
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -41,6 +42,13 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings.require_https_public_urls()
+    # In non anon gli originali vengono cifrati: senza chiave il backend non
+    # parte, e i file legacy vengono convertiti senza cambiare i path del DB.
+    migrated = 0
+    if settings.storage_encryption_required:
+        migrated = await asyncio.to_thread(migrate_legacy_originals)
+    if migrated:
+        logger.info("Cifrati %d originali precedentemente in chiaro", migrated)
     logger.info("Inizializzazione database...")
     await init_db()
     if settings.privacy_anon:

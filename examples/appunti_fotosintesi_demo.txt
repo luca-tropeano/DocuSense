@@ -1,0 +1,28 @@
+APPUNTI DI BIOLOGIA — LA FOTOSINTESI (materiale sintetico per demo)
+
+La fotosintesi è il processo con cui le piante, le alghe e alcuni batteri
+trasformano l'energia luminosa in energia chimica. Avviene principalmente
+nelle foglie, dentro organuli chiamati cloroplasti.
+
+La reazione complessiva è:
+6 CO2 + 6 H2O + luce -> C6H12O6 + 6 O2
+
+Le due fasi principali sono:
+1. Fase luminosa: si svolge nei tilacoidi. La clorofilla assorbe la luce,
+   l'acqua viene scomposta (fotolisi) e si produce ossigeno. Si formano
+   ATP e NADPH, che servono come fonte di energia e di potere riducente.
+2. Fase oscura (ciclo di Calvin): si svolge nello stroma. Non richiede
+   direttamente la luce. Il carbonio della CO2 viene fissato e, usando
+   ATP e NADPH, si sintetizzano zuccheri come il glucosio.
+
+Fattori che influenzano la velocità della fotosintesi:
+- intensità della luce: aumenta fino a un punto di saturazione;
+- concentrazione di CO2: oltre una certa soglia non aumenta più;
+- temperatura: ogni pianta ha un intervallo ottimale;
+- disponibilità di acqua: la carenza chiude gli stomi e rallenta il processo.
+
+Domande di ripasso:
+- Dove avviene la fase luminosa? Nei tilacoidi dei cloroplasti.
+- Cosa produce la fotolisi dell'acqua? Ossigeno, protoni ed elettroni.
+- A cosa serve il ciclo di Calvin? A fissare la CO2 e produrre zuccheri.
+- Perché lo stomi si chiudono con la siccità? Per limitare la perdita d'acqua.

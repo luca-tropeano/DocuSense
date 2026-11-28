@@ -85,18 +85,18 @@ export default function RegisterPage() {
 
         <div className="relative max-w-lg">
           <h1 className="text-4xl font-semibold leading-tight tracking-tight">
-            Trasforma i tuoi file
-            <span className="block text-brand-300">in conoscenza cercabile.</span>
+            Trasforma appunti e dispense
+            <span className="block text-brand-300">in risposte pronte per il ripasso.</span>
           </h1>
           <p className="mt-5 text-base leading-relaxed text-slate-300">
-            Crea un account per caricare documenti, fare ricerche semantiche e
-            ottenere risposte con citazioni verificabili.
+            Crea un account per caricare i tuoi materiali, chiedere spiegazioni e
+            ripassare con quiz e flashcard generati dai tuoi file.
           </p>
           <ul className="mt-10 space-y-4">
             {[
-              { icon: FileSearch, text: "Indicizzazione automatica dei file" },
+              { icon: FileSearch, text: "Preparazione automatica dei materiali" },
               { icon: CheckCircle2, text: "Citazioni con pagina e paragrafo" },
-              { icon: ShieldCheck, text: "Accesso riservato ai tuoi documenti" },
+              { icon: ShieldCheck, text: "Accesso riservato ai tuoi appunti" },
             ].map(({ icon: Icon, text }) => (
               <li key={text} className="flex items-center gap-3 text-sm text-slate-200">
                 <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10">
@@ -109,7 +109,7 @@ export default function RegisterPage() {
         </div>
 
         <p className="relative text-xs text-slate-500">
-          © {new Date().getFullYear()} DocuSense · Document intelligence
+          © {new Date().getFullYear()} DocuSense · Studia con le fonti sempre a portata di mano
         </p>
       </section>
 

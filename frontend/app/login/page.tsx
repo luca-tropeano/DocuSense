@@ -74,17 +74,17 @@ export default function LoginPage() {
         <div className="relative max-w-lg">
           <h1 className="text-4xl font-semibold leading-tight tracking-tight">
             Le risposte che cerchi,
-            <span className="block text-brand-300">dentro i tuoi documenti.</span>
+            <span className="block text-brand-300">dentro i tuoi appunti e libri.</span>
           </h1>
           <p className="mt-5 text-base leading-relaxed text-slate-300">
-            Carica PDF, Word ed Excel. DocuSense indicizza i contenuti e risponde
+            Carica PDF, Word ed Excel. DocuSense prepara i tuoi materiali e risponde
             alle tue domande con citazioni puntuali alla pagina o al paragrafo.
           </p>
           <ul className="mt-10 space-y-4">
             {[
-              { icon: FileSearch, text: "Ricerca semantica in tutti i documenti" },
+              { icon: FileSearch, text: "Cerca in tutti gli appunti e le dispense" },
               { icon: CheckCircle2, text: "Risposte con fonti verificabili" },
-              { icon: ShieldCheck, text: "I tuoi file restano privati" },
+              { icon: ShieldCheck, text: "I tuoi materiali restano privati" },
             ].map(({ icon: Icon, text }) => (
               <li key={text} className="flex items-center gap-3 text-sm text-slate-200">
                 <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10">
@@ -97,7 +97,7 @@ export default function LoginPage() {
         </div>
 
         <p className="relative text-xs text-slate-500">
-          © {new Date().getFullYear()} DocuSense · Document intelligence
+          © {new Date().getFullYear()} DocuSense · Studia con le fonti sempre a portata di mano
         </p>
       </section>
 

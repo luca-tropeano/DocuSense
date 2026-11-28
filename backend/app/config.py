@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     privacy_mode: str = "off"  # "off" | "anon"
     privacy_keep_original: bool = False
     privacy_preview: str = "full"  # "full" | "disabled"
+    # Chiave per la cifratura at-rest degli originali nelle modalità non anonime.
+    # In anon gli originali non vengono mai memorizzati, quindi non serve.
+    storage_encryption_key: str = ""
 
     # Qualità RAG: il reranking LLM opt-in tramite RAG_RERANK=false.
     rag_rerank: bool = True
@@ -135,6 +138,11 @@ class Settings(BaseSettings):
     @property
     def keep_original(self) -> bool:
         return self.privacy_keep_original and not self.privacy_anon
+
+    @property
+    def storage_encryption_required(self) -> bool:
+        """In non anon l'originale può essere salvato solo cifrato."""
+        return not self.privacy_anon
 
     def require_https_public_urls(self) -> None:
         """Blocca URL pubblici HTTP fuori dallo sviluppo locale (SSO e redirect)."""

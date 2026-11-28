@@ -315,7 +315,7 @@ export default function ChatPage() {
         <div className="border-b border-slate-200 p-4">
           <button type="button" onClick={() => void createSession()} className="btn-primary w-full" disabled={creating}>
             {creating ? <Spinner size={17} /> : <Plus size={18} />}
-            Nuova chat
+            Nuova chat di studio
           </button>
         </div>
         <div className="flex-1 overflow-y-auto p-2">
@@ -325,7 +325,7 @@ export default function ChatPage() {
             </div>
           ) : sessions.length === 0 ? (
             <p className="px-3 py-6 text-center text-sm text-slate-500">
-              Nessuna conversazione presente.
+              Nessuna chat di studio presente.
             </p>
           ) : (
             <ul className="space-y-1">
@@ -388,15 +388,15 @@ export default function ChatPage() {
               <Sparkles size={28} />
             </span>
             <h3 className="mt-5 text-lg font-semibold text-slate-900">
-              Inizia una nuova conversazione
+              Inizia a studiare con i tuoi appunti
             </h3>
             <p className="mt-2 max-w-md text-sm text-slate-500">
-              Crea una chat e fai una domanda: DocuSense cercherà nei tuoi documenti
+              Crea una chat e fai una domanda: DocuSense cercherà nei tuoi appunti
               e risponderà indicando le fonti.
             </p>
             <button type="button" onClick={() => void createSession()} className="btn-primary mt-6" disabled={creating}>
               {creating ? <Spinner size={17} /> : <Plus size={18} />}
-              Nuova chat
+              Nuova chat di studio
             </button>
           </div>
         ) : (
@@ -412,13 +412,13 @@ export default function ChatPage() {
                 </p>
               </div>
               <label className="text-xs text-slate-500">
-                <span className="mr-2">Limita a:</span>
+                <span className="mr-2">Cerca solo in:</span>
                 <select
                   value={scopeDocumentId}
                   onChange={(event) => setScopeDocumentId(event.target.value)}
                   className="input-field max-w-[220px] py-1.5 text-xs"
                 >
-                  <option value="">Tutti i documenti</option>
+                  <option value="">Tutti gli appunti</option>
                   {documents.map((doc) => (
                     <option key={doc.id} value={doc.id}>
                       {doc.filename}
@@ -452,16 +452,16 @@ export default function ChatPage() {
                     <Sparkles size={22} />
                   </span>
                   <p className="mt-3 text-sm font-medium text-slate-700">
-                    Fai una domanda ai tuoi documenti
+                    Fai una domanda ai tuoi appunti
                   </p>
                   <p className="mt-1 text-xs text-slate-500">
                     Scegli una domanda di esempio o scrivi la tua.
                   </p>
                   <div className="mt-4 flex flex-wrap justify-center gap-2">
                     {[
-                      "Quali sono i termini di pagamento?",
-                      "Quali sono le scadenze principali?",
-                      "Riassumi i punti più importanti",
+                      "Spiegami i concetti chiave",
+                      "Fammi un riassunto per l’esame",
+                      "Quali sono le formule da ricordare?",
                     ].map((suggestion) => (
                       <button
                         key={suggestion}
@@ -611,7 +611,7 @@ export default function ChatPage() {
                   ref={textareaRef}
                   value={input}
                   rows={1}
-                  placeholder="Scrivi una domanda… (Invio per inviare, Shift+Invio per andare a capo)"
+                  placeholder="Chiedi una spiegazione… (Invio per inviare, Shift+Invio per andare a capo)"
                   onChange={(event) => setInput(event.target.value)}
                   onKeyDown={(event) => {
                     if (event.key === "Enter" && !event.shiftKey) {
@@ -634,7 +634,7 @@ export default function ChatPage() {
               </div>
               <p className="mt-2 flex items-center gap-1 text-[11px] text-slate-400">
                 <ArrowUp size={12} />
-                Clicca una citazione per aprire il documento. Verifica sempre le fonti.
+                Clicca una citazione per aprire l’appunto. Verifica sempre le fonti.
               </p>
             </div>
           </>

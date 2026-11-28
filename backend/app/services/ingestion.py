@@ -13,6 +13,7 @@ from PIL import Image
 from pypdf import PdfReader
 
 from app.config import settings
+from app.services.secure_storage import read_source
 
 SUPPORTED_EXTENSIONS = {"pdf", "docx", "xlsx", "txt"}
 
@@ -68,13 +69,13 @@ def _split_text(text: str, size: int, overlap: int) -> list[str]:
     return pieces
 
 
-def extract_pdf(path: Path) -> tuple[list[Segment], int, bool]:
+def extract_pdf(data: bytes) -> tuple[list[Segment], int, bool]:
     """Estrae testo dai PDF; usa OCR sulle pagine con testo selezionabile assente."""
-    reader = PdfReader(str(path))
+    reader = PdfReader(io.BytesIO(data))
     segments: list[Segment] = []
     used_ocr = False
 
-    with fitz.open(str(path)) as rendered:
+    with fitz.open(stream=data, filetype="pdf") as rendered:
         for page_no, page in enumerate(reader.pages, start=1):
             text = _clean(page.extract_text() or "")
             if len(text) < 40 and page_no <= len(rendered):
@@ -97,8 +98,8 @@ def extract_pdf(path: Path) -> tuple[list[Segment], int, bool]:
     return segments, len(reader.pages), used_ocr
 
 
-def extract_docx(path: Path) -> tuple[list[Segment], int, bool]:
-    document = DocxDocument(str(path))
+def extract_docx(data: bytes) -> tuple[list[Segment], int, bool]:
+    document = DocxDocument(io.BytesIO(data))
     segments: list[Segment] = []
 
     for para_no, paragraph in enumerate(document.paragraphs, start=1):
@@ -157,8 +158,8 @@ def extract_docx(path: Path) -> tuple[list[Segment], int, bool]:
     return segments, 0, False
 
 
-def extract_xlsx(path: Path) -> tuple[list[Segment], int, bool]:
-    workbook = load_workbook(str(path), data_only=True, read_only=True)
+def extract_xlsx(data: bytes) -> tuple[list[Segment], int, bool]:
+    workbook = load_workbook(io.BytesIO(data), data_only=True, read_only=True)
     segments: list[Segment] = []
     sheet_count = len(workbook.worksheets)
 
@@ -190,8 +191,8 @@ def extract_xlsx(path: Path) -> tuple[list[Segment], int, bool]:
     return segments, sheet_count, False
 
 
-def extract_txt(path: Path) -> tuple[list[Segment], int, bool]:
-    raw = path.read_bytes()
+def extract_txt(data: bytes) -> tuple[list[Segment], int, bool]:
+    raw = data
     text = ""
     for encoding in ("utf-8-sig", "utf-8", "latin-1"):
         try:
@@ -262,8 +263,15 @@ def _same_source(current: list[Segment], incoming: list[Segment]) -> bool:
     )
 
 
-def extract_segments(path: Path, file_type: str) -> tuple[list[Segment], int, bool]:
-    """Estrae segmenti grezzi, conteggio pagine/fogli e flag OCR."""
+def extract_segments(
+    source: Path | bytes, file_type: str
+) -> tuple[list[Segment], int, bool]:
+    """Estrae segmenti grezzi, conteggio pagine/fogli e flag OCR.
+
+    ``source`` può essere un percorso (cifrato o legacy) oppure byte già in
+    memoria: in entrambi i casi i parser ricevono solo byte, mai un file
+    plaintext temporaneo.
+    """
     extractors = {
         "pdf": extract_pdf,
         "docx": extract_docx,
@@ -273,7 +281,7 @@ def extract_segments(path: Path, file_type: str) -> tuple[list[Segment], int, bo
     extractor = extractors.get(file_type)
     if extractor is None:
         raise ValueError(f"Formato non supportato: {file_type}")
-    return extractor(path)
+    return extractor(read_source(source))
 
 
 def chunk_segments(segments: list[Segment]) -> list[ChunkDraft]:
@@ -320,8 +328,8 @@ def chunk_segments(segments: list[Segment]) -> list[ChunkDraft]:
 
 
 def extract_and_chunk(
-    path: Path, file_type: str
+    source: Path | bytes, file_type: str
 ) -> tuple[list[ChunkDraft], int, bool]:
     """Restituisce chunk pronti per l'embedding, pagine/fogli e flag OCR."""
-    segments, page_count, used_ocr = extract_segments(path, file_type)
+    segments, page_count, used_ocr = extract_segments(source, file_type)
     return chunk_segments(segments), page_count, used_ocr
