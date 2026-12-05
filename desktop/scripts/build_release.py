@@ -99,13 +99,7 @@ def build_backend(python: Path) -> None:
     run(command, ROOT)
 
 
-def build() -> None:
-    python = python_executable()
-    clean_dir(FRONTEND / ".next")
-    run([NPM, "run", "build:desktop"], ROOT / "frontend")
-    run([NPM, "run", "tauri", "--", "build"], DESKTOP)
-    build_backend(python)
-
+def flatten_backend() -> None:
     # PyInstaller crea una sottocartella con exe e _internal: la appiattiamo
     # così il launcher trova backend/backend-server.exe accanto alle risorse.
     onedir = RELEASE / "backend" / "backend-server"
@@ -114,22 +108,73 @@ def build() -> None:
             shutil.move(str(item), str(RELEASE / "backend" / item.name))
         onedir.rmdir()
 
+
+def copy_frontend_static() -> None:
     static_source = FRONTEND / "out-desktop"
     static_target = RELEASE / "frontend" / "out-desktop"
     clean_dir(static_target)
     static_target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(static_source, static_target)
 
+
+def copy_tools() -> None:
+    target = RELEASE / "tools"
+    clean_dir(target)
+    target.mkdir(parents=True, exist_ok=True)
+    for name in (
+        "backup_data.ps1",
+        "restore_data.ps1",
+        "remove_data.ps1",
+        "docker-compose.desktop.yml",
+    ):
+        shutil.copy2(DESKTOP / "scripts" / name, target / name)
+
+
+def copy_launcher() -> None:
     exe_source = (
         DESKTOP / "src-tauri" / "target" / "release" / "docusense-desktop.exe"
     )
     exe_target = RELEASE / "DocuSense Desktop.exe"
     shutil.copy2(exe_source, exe_target)
 
+
+def copy_installer() -> Path:
+    bundle_dir = DESKTOP / "src-tauri" / "target" / "release" / "bundle" / "nsis"
+    installers = sorted(
+        bundle_dir.glob("*-setup.exe"), key=lambda path: path.stat().st_mtime
+    )
+    if not installers:
+        raise SystemExit(f"Installer NSIS non trovato in {bundle_dir}")
+    target_dir = RELEASE / "installer"
+    clean_dir(target_dir)
+    target_dir.mkdir(parents=True, exist_ok=True)
+    target = target_dir / installers[-1].name
+    shutil.copy2(installers[-1], target)
+    return target
+
+
+def build() -> None:
+    python = python_executable()
+    clean_dir(FRONTEND / ".next")
+    run([NPM, "run", "build:desktop"], ROOT / "frontend")
+
+    # Il backend e il frontend devono esistere prima del bundle Tauri: sono
+    # risorse dell'installer, non file scaricati al primo avvio.
+    build_backend(python)
+    flatten_backend()
+    copy_frontend_static()
+    copy_tools()
+
+    run([NPM, "run", "tauri", "--", "build"], DESKTOP)
+    copy_launcher()
+    installer = copy_installer()
+
     print(
         "\nBuild pronta in desktop/release.\n"
-        "Prima di avviarla: genera un .env locale con "
-        "`python scripts/setup_local_env.py` e copialo in desktop/release/.env.\n"
+        f"Installer: {installer}\n"
+        "La cartella desktop/release resta utilizzabile come versione portable.\n"
+        "Al primo avvio l'app genera in %LOCALAPPDATA%\\DocuSense\\.env le chiavi "
+        "locali, senza includerle nell'installer.\n"
         "PostgreSQL e Ollama devono essere raggiungibili su 127.0.0.1:5432 "
         "e 127.0.0.1:11434 (per esempio con `docker compose up -d db ollama`).\n"
         "Non distribuire .env né chiavi generate."

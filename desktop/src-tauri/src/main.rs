@@ -11,6 +11,7 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use rand::{distr::Alphanumeric, Rng};
 use serde::Serialize;
 use tauri::{Manager, State};
 
@@ -87,6 +88,74 @@ fn data_dir() -> PathBuf {
     }
 }
 
+fn installed_root() -> Option<PathBuf> {
+    // Solo un'installazione/portable reale ha backend e frontend accanto all'exe:
+    // in sviluppo l'eseguibile resta dentro target/ e usa il repository.
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?.to_path_buf();
+    (dir.join("backend").is_dir() && dir.join("frontend").is_dir()).then_some(dir)
+}
+
+fn local_config_path() -> PathBuf {
+    data_dir().join(".env")
+}
+
+fn random_secret() -> String {
+    rand::rng()
+        .sample_iter(&Alphanumeric)
+        .take(64)
+        .map(char::from)
+        .collect()
+}
+
+fn ensure_installed_config() -> Option<PathBuf> {
+    let local = local_config_path();
+    if local.is_file() {
+        return Some(local);
+    }
+    if let Some(parent) = local.parent() {
+        fs::create_dir_all(parent).ok()?;
+    }
+    let content = format!(
+        "# Configurazione locale generata da DocuSense Desktop.\n\
+         # Non condividere questo file: contiene le chiavi di cifratura.\n\
+         APP_MODE=single_user\n\
+         PORT=8765\n\
+         DATABASE_URL=postgresql+asyncpg://documentsense:documentsense@127.0.0.1:5432/documentsense\n\
+         OLLAMA_BASE_URL=http://127.0.0.1:11434\n\
+         JWT_SECRET={}\n\
+         STORAGE_ENCRYPTION_KEY={}\n",
+        random_secret(),
+        random_secret()
+    );
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    match options.open(&local) {
+        Ok(mut file) => {
+            file.write_all(content.as_bytes()).ok()?;
+            Some(local)
+        }
+        Err(_) if local.is_file() => Some(local),
+        Err(_) => None,
+    }
+}
+
+fn config_files() -> Vec<PathBuf> {
+    let project = root();
+    let root_env = project.join(".env");
+    let desktop_env = project.join("desktop").join(".env");
+    let mut files = vec![root_env.clone(), desktop_env.clone()];
+    // Un'installazione nuova non ha .env accanto all'exe: generiamo chiavi
+    // locali nel profilo utente. Se esiste già una configurazione esplicita
+    // (portable o sorgente) la rispettiamo e non la sovrascriviamo.
+    if installed_root().is_some() && !root_env.is_file() && !desktop_env.is_file() {
+        if let Some(local) = ensure_installed_config() {
+            files.push(local);
+        }
+    }
+    files
+}
+
 fn validate_config(config: &HashMap<String, String>) -> Result<(), String> {
     let jwt = config.get("JWT_SECRET").map(String::as_str).unwrap_or("");
     let storage = config
@@ -147,7 +216,10 @@ fn load_config() -> HashMap<String, String> {
         "UPLOAD_DIR".into(),
         data_dir().join("uploads").to_string_lossy().into_owned(),
     );
-    config.insert("JWT_SECRET".into(), "cambia-questa-chiave-in-produzione".into());
+    config.insert(
+        "JWT_SECRET".into(),
+        "cambia-questa-chiave-in-produzione".into(),
+    );
     config.insert(
         "STORAGE_ENCRYPTION_KEY".into(),
         "cambia-questa-chiave-di-cifratura-lunga-e-casuale".into(),
@@ -156,11 +228,9 @@ fn load_config() -> HashMap<String, String> {
     // Riutilizza il .env locale generato da scripts/setup_local_env.py;
     // desktop/.env può sovrascrivere i valori per il solo desktop.
     // Primo il .env del progetto (chiavi generate), poi eventuali override
-    // specifici del desktop (percorso Python, porta).
-    let project = root();
-    let files = vec![project.join(".env"), project.join("desktop").join(".env")];
-
-    for file in files {
+    // specifici del desktop (percorso Python, porta), infine la configurazione
+    // creata al primo avvio dell'installer in %LOCALAPPDATA%\DocuSense.
+    for file in config_files() {
         if let Ok(text) = fs::read_to_string(file) {
             for line in text.lines() {
                 let line = line.trim();
@@ -247,26 +317,27 @@ fn spawn_backend(config: &HashMap<String, String>, port: u16) -> Result<Child, S
         .get("BACKEND_EXECUTABLE")
         .map(PathBuf::from)
         .filter(|path| !path.as_os_str().is_empty());
-    let (program, args) = if let Some(executable) = configured.or_else(|| bundled.is_file().then_some(bundled)) {
-        (executable, Vec::new())
-    } else {
-        let python = config
-            .get("BACKEND_PYTHON")
-            .map(String::as_str)
-            .unwrap_or("python");
-        (
-            PathBuf::from(python),
-            vec![
-                "-m".to_string(),
-                "uvicorn".to_string(),
-                "app.main:app".to_string(),
-                "--host".to_string(),
-                "127.0.0.1".to_string(),
-                "--port".to_string(),
-                port.to_string(),
-            ],
-        )
-    };
+    let (program, args) =
+        if let Some(executable) = configured.or_else(|| bundled.is_file().then_some(bundled)) {
+            (executable, Vec::new())
+        } else {
+            let python = config
+                .get("BACKEND_PYTHON")
+                .map(String::as_str)
+                .unwrap_or("python");
+            (
+                PathBuf::from(python),
+                vec![
+                    "-m".to_string(),
+                    "uvicorn".to_string(),
+                    "app.main:app".to_string(),
+                    "--host".to_string(),
+                    "127.0.0.1".to_string(),
+                    "--port".to_string(),
+                    port.to_string(),
+                ],
+            )
+        };
 
     Command::new(program)
         .args(args)
@@ -274,10 +345,7 @@ fn spawn_backend(config: &HashMap<String, String>, port: u16) -> Result<Child, S
         .env("PORT", port.to_string())
         .env(
             "DATABASE_URL",
-            config
-                .get("DATABASE_URL")
-                .map(String::as_str)
-                .unwrap_or(""),
+            config.get("DATABASE_URL").map(String::as_str).unwrap_or(""),
         )
         .env(
             "OLLAMA_BASE_URL",
@@ -299,7 +367,10 @@ fn spawn_backend(config: &HashMap<String, String>, port: u16) -> Result<Child, S
         )
         .env(
             "APP_MODE",
-            config.get("APP_MODE").map(String::as_str).unwrap_or("single_user"),
+            config
+                .get("APP_MODE")
+                .map(String::as_str)
+                .unwrap_or("single_user"),
         )
         .env("DESKTOP_STATIC_DIR", static_dir)
         .env("UPLOAD_DIR", upload_dir)
