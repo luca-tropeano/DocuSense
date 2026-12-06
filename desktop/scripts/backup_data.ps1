@@ -5,49 +5,48 @@ Crea un backup completo dei dati di DocuSense Desktop:
 - cartella uploads (originali cifrati);
 - configurazione locale, opzionale, con le chiavi di cifratura.
 
+Usa PostgreSQL incluso nell'installazione: non richiede Docker.
+Il backup predefinito finisce in Documenti. Non stampa mai i segreti.
+
 Uso tipico:
   powershell -ExecutionPolicy Bypass -File backup_data.ps1
-
-Il backup predefinito finisce in Documenti. Non stampa mai i segreti.
 #>
 [CmdletBinding()]
 param(
     [string]$Destination = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) ("DocuSense Backup " + (Get-Date -Format 'yyyyMMdd-HHmmss'))),
-    [string]$Container = 'documentsense-db',
-    [string]$Database = 'documentsense',
-    [string]$DbUser = 'documentsense',
-    [string]$UploadDir = (Join-Path $env:LOCALAPPDATA 'DocuSense\uploads'),
-    [string]$ConfigPath = (Join-Path $env:LOCALAPPDATA 'DocuSense\.env'),
+    [string]$ConfigPath = '',
+    [string]$UploadDir = '',
     [switch]$SkipSecrets
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'docusense_common.ps1')
 
-function Assert-Docker {
-    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
-        throw 'Docker non trovato: serve per raggiungere PostgreSQL.'
-    }
+if ([string]::IsNullOrWhiteSpace($ConfigPath)) {
+    $ConfigPath = Get-DocuSenseConfigPath
 }
-
-function Assert-Container {
-    $running = & cmd.exe /d /c "docker inspect -f `"{{.State.Running}}`" `"$Container`" 2>nul"
-    if ($LASTEXITCODE -ne 0 -or ($running | Select-Object -First 1) -ne 'true') {
-        throw "Container '$Container' non attivo. Avvia PostgreSQL e riprova."
-    }
+if ([string]::IsNullOrWhiteSpace($UploadDir)) {
+    $UploadDir = Join-Path (Get-DocuSenseDataDir) 'uploads'
 }
-
-Assert-Docker
-Assert-Container
 
 New-Item -ItemType Directory -Force -Path $Destination | Out-Null
 
+$config = Read-DocuSenseEnv -Path $ConfigPath
+$database = Get-DocuSenseDatabase -Config $config
+
 $dumpPath = Join-Path $Destination 'database.dump'
-$dumpCommand = "docker exec -i `"$Container`" pg_dump -U `"$DbUser`" -d `"$Database`" -Fc > `"$dumpPath`""
-Write-Host 'Esporto il database...'
-& cmd.exe /d /c $dumpCommand
-if ($LASTEXITCODE -ne 0) {
+$started = $false
+try {
+    $started = Start-DocuSensePostgres -Database $database
+    Write-Host 'Esporto il database...'
+    Invoke-DocuSensePgDump -Database $database -Destination $dumpPath
+}
+catch {
     Remove-Item -LiteralPath $dumpPath -Force -ErrorAction SilentlyContinue
-    throw 'pg_dump non riuscito. Il backup e incompleto.'
+    throw
+}
+finally {
+    Stop-DocuSensePostgres -Database $database -Started $started
 }
 
 $uploadsIncluded = $false
@@ -67,7 +66,7 @@ if (-not $SkipSecrets -and (Test-Path -LiteralPath $ConfigPath)) {
 $info = [ordered]@{
     format           = 'docusense-backup-v1'
     created_at       = (Get-Date).ToString('o')
-    database         = $Database
+    database         = $database.Database
     includes_uploads = $uploadsIncluded
     includes_config  = $configIncluded
 }

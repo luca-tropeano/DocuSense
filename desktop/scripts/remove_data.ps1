@@ -1,6 +1,7 @@
 ﻿#requires -Version 5.1
 <#
 Rimuove i dati locali di DocuSense Desktop.
+Usa PostgreSQL incluso nell'installazione: non richiede Docker.
 Per impostazione predefinita crea un backup, elimina uploads e configurazione
 locale, ma NON tocca il database. Con -ResetDatabase svuota anche lo schema
 PostgreSQL di DocuSense.
@@ -14,11 +15,8 @@ Uso tipico:
 #>
 [CmdletBinding()]
 param(
-    [string]$Container = 'documentsense-db',
-    [string]$Database = 'documentsense',
-    [string]$DbUser = 'documentsense',
-    [string]$UploadDir = (Join-Path $env:LOCALAPPDATA 'DocuSense\uploads'),
-    [string]$ConfigPath = (Join-Path $env:LOCALAPPDATA 'DocuSense\.env'),
+    [string]$ConfigPath = '',
+    [string]$UploadDir = '',
     [switch]$ResetDatabase,
     [switch]$KeepUploads,
     [switch]$KeepConfig,
@@ -27,12 +25,13 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'docusense_common.ps1')
 
-function Assert-NotRunning {
-    $listener = Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue
-    if ($listener) {
-        throw 'DocuSense Desktop sembra in esecuzione sulla porta 8765. Chiudilo e riprova.'
-    }
+if ([string]::IsNullOrWhiteSpace($ConfigPath)) {
+    $ConfigPath = Get-DocuSenseConfigPath
+}
+if ([string]::IsNullOrWhiteSpace($UploadDir)) {
+    $UploadDir = Join-Path (Get-DocuSenseDataDir) 'uploads'
 }
 
 if (-not $Force) {
@@ -43,15 +42,30 @@ if (-not $Force) {
     }
 }
 
-Assert-NotRunning
+Assert-DocuSenseNotRunning
 
 if (-not $SkipBackup) {
     $safety = Join-Path ([Environment]::GetFolderPath('MyDocuments')) ("DocuSense PreRemove " + (Get-Date -Format 'yyyyMMdd-HHmmss'))
     Write-Host "Backup di sicurezza in corso: $safety"
     try {
-        & (Join-Path $PSScriptRoot 'backup_data.ps1') -Destination $safety -Container $Container -Database $Database -DbUser $DbUser -UploadDir $UploadDir -ConfigPath $ConfigPath
-    } catch {
+        & (Join-Path $PSScriptRoot 'backup_data.ps1') -Destination $safety -ConfigPath $ConfigPath -UploadDir $UploadDir
+    }
+    catch {
         throw "Backup di sicurezza non riuscito: rimozione annullata. $($_.Exception.Message)"
+    }
+}
+
+if ($ResetDatabase) {
+    $config = Read-DocuSenseEnv -Path $ConfigPath
+    $database = Get-DocuSenseDatabase -Config $config
+    $started = $false
+    try {
+        $started = Start-DocuSensePostgres -Database $database
+        Write-Host 'Svuoto lo schema PostgreSQL...'
+        Invoke-DocuSensePsql -Database $database -Command 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;'
+    }
+    finally {
+        Stop-DocuSensePostgres -Database $database -Started $started
     }
 }
 
@@ -65,24 +79,9 @@ if (-not $KeepConfig -and (Test-Path -LiteralPath $ConfigPath)) {
     Remove-Item -LiteralPath $ConfigPath -Force
 }
 
-if ($ResetDatabase) {
-    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
-        throw 'Docker non trovato: impossibile svuotare il database.'
-    }
-    $running = & cmd.exe /d /c "docker inspect -f `"{{.State.Running}}`" `"$Container`" 2>nul"
-    if ($LASTEXITCODE -ne 0 -or ($running | Select-Object -First 1) -ne 'true') {
-        throw "Container '$Container' non attivo: impossibile svuotare il database."
-    }
-    Write-Host 'Svuoto lo schema PostgreSQL...'
-    & docker exec -i $Container psql -U $DbUser -d $Database -v ON_ERROR_STOP=1 -c 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;'
-    if ($LASTEXITCODE -ne 0) {
-        throw 'Reset del database non riuscito.'
-    }
-}
-
 Write-Host ''
 Write-Host 'Operazione completata.'
 if ($ResetDatabase) {
-    Write-Host 'Il database e stato svuotato; al prossimo avvio verra ricreato.'
+    Write-Host 'Il database è stato svuotato; al prossimo avvio verrà ricreato.'
 }
 Write-Host 'Per disinstallare il programma usa Impostazioni > App > DocuSense Desktop.'

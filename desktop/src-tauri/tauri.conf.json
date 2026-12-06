@@ -23,16 +23,19 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "useLocalToolsDir": true,
     "icon": ["icons/icon.ico"],
     "resources": {
       "../release/backend/": "backend/",
       "../release/frontend/": "frontend/",
-      "../release/tools/": "tools/"
+      "../release/tools/": "tools/",
+      "../release/runtime/": "runtime/"
     },
     "windows": {
       "nsis": {
         "installMode": "currentUser",
         "compression": "lzma",
+        "installerHooks": "installer-hooks.nsh",
         "displayLanguageSelector": false
       }
     }

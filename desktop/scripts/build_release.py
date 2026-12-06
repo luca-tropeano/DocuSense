@@ -2,15 +2,20 @@
 
 Lo script non copia mai `.env`: ogni macchina deve generare le proprie chiavi.
 Prerequisiti: Node.js, Rust con MSVC, Python 3.11 e PyInstaller nel venv desktop.
+Il runtime PostgreSQL/pgvector/Ollama e i modelli vengono preparati in una
+cache gitignored da `prepare_runtime.py` e inclusi nell'installer.
 """
 
 from __future__ import annotations
 
+import os
 import shutil
 import stat
 import subprocess
 import sys
 from pathlib import Path
+
+import prepare_runtime
 
 ROOT = Path(__file__).resolve().parents[2]
 DESKTOP = ROOT / "desktop"
@@ -19,9 +24,9 @@ FRONTEND = ROOT / "frontend"
 NPM = "npm.cmd" if sys.platform == "win32" else "npm"
 
 
-def run(command: list[str], cwd: Path) -> None:
+def run(command: list[str], cwd: Path, env: dict[str, str] | None = None) -> None:
     print(f"\n> {' '.join(command)}  ({cwd})")
-    subprocess.run(command, cwd=cwd, check=True)
+    subprocess.run(command, cwd=cwd, check=True, env=env)
 
 
 def clean_dir(path: Path) -> None:
@@ -125,9 +130,16 @@ def copy_tools() -> None:
         "backup_data.ps1",
         "restore_data.ps1",
         "remove_data.ps1",
+        "docusense_common.ps1",
         "docker-compose.desktop.yml",
     ):
         shutil.copy2(DESKTOP / "scripts" / name, target / name)
+
+
+def copy_runtime() -> None:
+    # prepare_runtime assembles release/runtime and downloads only what is
+    # missing in the local cache. Never commit this folder.
+    prepare_runtime.assemble(RELEASE / "runtime")
 
 
 def copy_launcher() -> None:
@@ -164,19 +176,30 @@ def build() -> None:
     flatten_backend()
     copy_frontend_static()
     copy_tools()
+    copy_runtime()
 
-    run([NPM, "run", "tauri", "--", "build"], DESKTOP)
+    # NSIS standard si ferma a 2 GB; il runtime completo supera quel limite.
+    # NSISBI viene preparato in cache (o preso da NSIS_PATH) e inserito nella
+    # toolchain locale di Tauri, che su Windows non legge NSIS_PATH.
+    cache = prepare_runtime.cache_root()
+    nsisbi = prepare_runtime.ensure_nsisbi(cache)
+    prepare_runtime.provision_tauri_nsis(
+        DESKTOP / "src-tauri" / "target" / ".tauri", nsisbi, cache
+    )
+    environment = os.environ.copy()
+    environment["NSIS_PATH"] = str(nsisbi)
+    run([NPM, "run", "tauri", "--", "build"], DESKTOP, env=environment)
     copy_launcher()
     installer = copy_installer()
 
+    size_mb = installer.stat().st_size / (1024 * 1024)
     print(
         "\nBuild pronta in desktop/release.\n"
-        f"Installer: {installer}\n"
+        f"Installer: {installer} ({size_mb:.1f} MB)\n"
         "La cartella desktop/release resta utilizzabile come versione portable.\n"
         "Al primo avvio l'app genera in %LOCALAPPDATA%\\DocuSense\\.env le chiavi "
-        "locali, senza includerle nell'installer.\n"
-        "PostgreSQL e Ollama devono essere raggiungibili su 127.0.0.1:5432 "
-        "e 127.0.0.1:11434 (per esempio con `docker compose up -d db ollama`).\n"
+        "locali e inizializza PostgreSQL nella stessa cartella, senza includerle "
+        "nell'installer.\n"
         "Non distribuire .env né chiavi generate."
     )
 

@@ -1,6 +1,7 @@
 ﻿#requires -Version 5.1
 <#
 Ripristina un backup creato da backup_data.ps1.
+Usa PostgreSQL incluso nell'installazione: non richiede Docker.
 Per sicurezza esegue prima un backup automatico dei dati correnti, salvo
 -SkipSafetyBackup, e richiede che DocuSense sia chiuso.
 
@@ -14,33 +15,21 @@ di cifratura devono essere le stesse del backup per leggere gli originali.
 param(
     [Parameter(Mandatory = $true)]
     [string]$Backup,
-    [string]$Container = 'documentsense-db',
-    [string]$Database = 'documentsense',
-    [string]$DbUser = 'documentsense',
-    [string]$UploadDir = (Join-Path $env:LOCALAPPDATA 'DocuSense\uploads'),
-    [string]$ConfigPath = (Join-Path $env:LOCALAPPDATA 'DocuSense\.env'),
+    [string]$ConfigPath = '',
+    [string]$UploadDir = '',
     [switch]$Force,
     [switch]$RestoreConfig,
     [switch]$SkipSafetyBackup
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'docusense_common.ps1')
 
-function Assert-NotRunning {
-    $listener = Get-NetTCPConnection -LocalPort 8765 -State Listen -ErrorAction SilentlyContinue
-    if ($listener) {
-        throw 'DocuSense Desktop sembra in esecuzione sulla porta 8765. Chiudilo e riprova.'
-    }
+if ([string]::IsNullOrWhiteSpace($ConfigPath)) {
+    $ConfigPath = Get-DocuSenseConfigPath
 }
-
-function Assert-Docker {
-    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
-        throw 'Docker non trovato: serve per raggiungere PostgreSQL.'
-    }
-    $running = & cmd.exe /d /c "docker inspect -f `"{{.State.Running}}`" `"$Container`" 2>nul"
-    if ($LASTEXITCODE -ne 0 -or ($running | Select-Object -First 1) -ne 'true') {
-        throw "Container '$Container' non attivo. Avvia PostgreSQL e riprova."
-    }
+if ([string]::IsNullOrWhiteSpace($UploadDir)) {
+    $UploadDir = Join-Path (Get-DocuSenseDataDir) 'uploads'
 }
 
 if (-not (Test-Path -LiteralPath $Backup)) {
@@ -51,8 +40,7 @@ if (-not (Test-Path -LiteralPath $dumpPath)) {
     throw "Dump del database mancante: $dumpPath"
 }
 
-Assert-NotRunning
-Assert-Docker
+Assert-DocuSenseNotRunning
 
 if (-not $Force) {
     $answer = Read-Host 'Il ripristino sostituisce i dati correnti. Scrivi RIPRISTINA per continuare'
@@ -66,17 +54,24 @@ if (-not $SkipSafetyBackup) {
     $safety = Join-Path ([Environment]::GetFolderPath('MyDocuments')) ("DocuSense PreRestore " + (Get-Date -Format 'yyyyMMdd-HHmmss'))
     Write-Host "Backup di sicurezza in corso: $safety"
     try {
-        & (Join-Path $PSScriptRoot 'backup_data.ps1') -Destination $safety -Container $Container -Database $Database -DbUser $DbUser -UploadDir $UploadDir -ConfigPath $ConfigPath
-    } catch {
+        & (Join-Path $PSScriptRoot 'backup_data.ps1') -Destination $safety -ConfigPath $ConfigPath -UploadDir $UploadDir
+    }
+    catch {
         throw "Backup di sicurezza non riuscito: ripristino annullato. $($_.Exception.Message)"
     }
 }
 
-Write-Host 'Ripristino il database...'
-$restoreCommand = "docker exec -i `"$Container`" pg_restore -U `"$DbUser`" -d `"$Database`" --clean --if-exists --no-owner --no-privileges -Fc < `"$dumpPath`""
-& cmd.exe /d /c $restoreCommand
-if ($LASTEXITCODE -ne 0) {
-    throw 'pg_restore ha restituito un errore. Controlla i dati correnti prima di usare l app.'
+$config = Read-DocuSenseEnv -Path $ConfigPath
+$database = Get-DocuSenseDatabase -Config $config
+
+$started = $false
+try {
+    $started = Start-DocuSensePostgres -Database $database
+    Write-Host 'Ripristino il database...'
+    Invoke-DocuSensePgRestore -Database $database -DumpPath $dumpPath
+}
+finally {
+    Stop-DocuSensePostgres -Database $database -Started $started
 }
 
 $backupUploads = Join-Path $Backup 'uploads'
