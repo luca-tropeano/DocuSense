@@ -130,6 +130,13 @@ def main() -> int:
     ]
     for part in parts:
         lines.append(f"{part.name}  {part.stat().st_size}  {sha256(part)}")
+    lines.extend(
+        [
+            "",
+            "Nota: GitHub Releases sostituisce gli spazi nei nomi degli asset con punti",
+            "(es. 'DocuSense Desktop' diventa 'DocuSense.Desktop'). Gli hash non cambiano.",
+        ]
+    )
     (outdir / "MANIFEST.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     (outdir / "join_installer.ps1").write_text(
         JOIN_SCRIPT.format(target=source.name), encoding="utf-8"
