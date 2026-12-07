@@ -1,0 +1,28 @@
+DocuSense Desktop include componenti di terze parti distribuiti con il proprio
+installer. Questo file riproduce l'elenco delle componenti incluse nel runtime
+bundled; i testi integrali delle licenze restano quelli dei rispettivi progetti.
+
+Runtime incluso nell'installer
+------------------------------
+- PostgreSQL 16 — PostgreSQL License
+  https://www.postgresql.org/about/licence/
+- pgvector 0.8.7 — PostgreSQL License
+  https://github.com/pgvector/pgvector/blob/master/LICENSE
+- Ollama 0.40.21 — MIT License
+  https://github.com/ollama/ollama/blob/main/LICENSE
+- Modello llama3.2 — licenza indicata nel manifesto Ollama del modello
+  https://ollama.com/library/llama3.2
+- Modello nomic-embed-text — licenza indicata nel manifesto Ollama del modello
+  https://ollama.com/library/nomic-embed-text
+
+Dipendenze Python e JavaScript
+------------------------------
+Il backend include dipendenze Python e il frontend dipendenze JavaScript
+elencate in backend/requirements.txt, backend/requirements-dev.txt e nei file
+package-lock.json. Ognuna mantiene la propria licenza; gli avvisi completi sono
+disponibili nei pacchetti installati e nei repository dei rispettivi progetti.
+
+Nota
+----
+Questo elenco è fornito per trasparenza e non sostituisce i testi di licenza
+originali. In caso di discrepanza prevale la licenza del progetto upstream.

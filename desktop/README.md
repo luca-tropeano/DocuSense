@@ -235,6 +235,33 @@ servizi e rimuove i file dell'app e il runtime incluso; database, upload e
 configurazione restano in `%LOCALAPPDATA%\DocuSense` finché non li rimuovi con
 gli script sopra.
 
+## Release pubblica
+
+La versione del prodotto è `0.1.0` ed è ripetuta in `frontend/package.json`,
+`desktop/package.json`, `desktop/src-tauri/Cargo.toml`,
+`desktop/src-tauri/tauri.conf.json` e nel backend (`backend/app/main.py`).
+Aggiornale insieme, aggiungi la voce in `CHANGELOG.md` e crea il tag `v0.1.0`.
+
+GitHub Releases accetta al massimo **2 GiB per singolo asset** e l'installer
+completo è più grande. Va quindi pubblicato in parti, ricomposte dall'utente:
+
+```powershell
+# Crea <installer>-parts con .part01, .part02, MANIFEST.txt e join_installer.ps1
+python desktop\scripts\split_installer.py "desktop\release\installer\DocuSense Desktop_0.1.0_x64-setup.exe"
+```
+
+Procedura:
+
+1. compila la release e verifica `cargo check`/`cargo test`;
+2. suddividi l'installer con lo script e controlla `MANIFEST.txt`;
+3. crea la release GitHub con le note di `CHANGELOG.md` e allega le parti,
+   `MANIFEST.txt` e `join_installer.ps1`;
+4. chi scarica esegue `join_installer.ps1`, confronta l'hash SHA-256 con
+   `MANIFEST.txt` e solo dopo avvia l'installer.
+
+L'installer completo resta in `desktop\release\` (gitignored) e non va
+committato. Poiché non è firmato, SmartScreen può mostrare un avviso.
+
 ## Limiti noti
 
 - L'installer non è firmato: SmartScreen può mostrare un avviso.

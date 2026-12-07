@@ -90,7 +90,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="DocuSense API",
     description="Analisi documenti e risposte basate su RAG con Ollama e pgvector.",
-    version="2.1.0",
+    version="0.1.0",
     lifespan=lifespan,
 )
 

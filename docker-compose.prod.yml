@@ -52,7 +52,7 @@ services:
       - "3000"
 
   ollama:
-    image: ollama/ollama:latest
+    image: ollama/ollama:0.40.21
     container_name: docusense-ollama
     restart: unless-stopped
     profiles: ["local-ollama"]

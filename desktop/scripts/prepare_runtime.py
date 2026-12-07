@@ -498,14 +498,19 @@ def assemble(release_runtime: Path | None = None) -> Path:
     shutil.copytree(ollama, target / "ollama")
     log("copio i modelli nell'installer...")
     shutil.copytree(models, target / "ollama-models")
-    (target / "THIRD_PARTY_NOTICES.txt").write_text(
-        "DocuSense Desktop include componenti di terze parti:\n"
-        "- PostgreSQL 16 (PostgreSQL License)\n"
-        "- pgvector 0.8.7 (PostgreSQL License)\n"
-        "- Ollama (MIT License)\n"
-        "- llama3.2 e nomic-embed-text (vedi le licenze nei manifesti Ollama)\n",
-        encoding="utf-8",
-    )
+    notices = DESKTOP / "THIRD_PARTY_NOTICES.txt"
+    if notices.is_file():
+        shutil.copyfile(notices, target / "THIRD_PARTY_NOTICES.txt")
+    else:
+        log("avviso: desktop/THIRD_PARTY_NOTICES.txt mancante, uso elenco minimo")
+        (target / "THIRD_PARTY_NOTICES.txt").write_text(
+            "DocuSense Desktop include componenti di terze parti:\n"
+            "- PostgreSQL 16 (PostgreSQL License)\n"
+            "- pgvector 0.8.7 (PostgreSQL License)\n"
+            "- Ollama 0.40.21 (MIT License)\n"
+            "- llama3.2 e nomic-embed-text (vedi le licenze nei manifesti Ollama)\n",
+            encoding="utf-8",
+        )
     log(f"runtime pronto in {target} ({_tree_size(target):.1f} MB)")
     return target
 
